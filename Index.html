@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drive Cleanup Tool</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    /* ── Design tokens ──────────────────────────────────────────────────────── */
+    :root {
+      --bg:             #0d1117;
+      --surface:        #161b22;
+      --surface2:       #1c2128;
+      --surface3:       #21262d;
+      --border:         #30363d;
+      --border-subtle:  #21262d;
+      --primary:        #1a73e8;
+      --primary-hover:  #1557b0;
+      --primary-glow:   rgba(26,115,232,0.2);
+      --success:        #2ea043;
+      --success-light:  rgba(46,160,67,0.15);
+      --error:          #f85149;
+      --error-light:    rgba(248,81,73,0.12);
+      --warning:        #d29922;
+      --warning-light:  rgba(210,153,34,0.12);
+      --text:           #e6edf3;
+      --text-2:         #8b949e;
+      --text-3:         #484f58;
+      --radius:         8px;
+      --font:           'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono:           'JetBrains Mono', 'Fira Code', monospace;
+    }
+
+    /* ── Reset ──────────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Header ─────────────────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .header-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #1a73e8 0%, #0d47a1 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(26,115,232,0.4);
+    }
+
+    .header-text h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .header-text p {
+      font-size: 12px;
+      color: var(--text-2);
+      margin-top: 1px;
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────────── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      overflow: hidden;
+    }
+
+    /* ── Left panel ─────────────────────────────────────────────────────────── */
+    .panel-left {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .panel-left::-webkit-scrollbar { width: 4px; }
+    .panel-left::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .section {
+      padding: 20px 20px 0;
+    }
+
+    .section:last-child { padding-bottom: 20px; }
+
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    /* Form fields */
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .field label .badge {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--text-2);
+      background: var(--surface3);
+      padding: 1px 6px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+    }
+
+    input[type="text"],
+    input[type="email"] {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 9px 12px;
+      font-size: 13px;
+      font-family: var(--font);
+      color: var(--text);
+      transition: border-color 0.15s, box-shadow 0.15s;
+      outline: none;
+      width: 100%;
+    }
+
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+
+    input::placeholder { color: var(--text-3); }
+
+    input:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .field-hint {
+      font-size: 11px;
+      color: var(--text-2);
+      line-height: 1.5;
+    }
+
+    .field-hint code {
+      font-family: var(--mono);
+      font-size: 10px;
+      background: var(--surface2);
+      border: 1px solid var(--border-subtle);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #79c0ff;
+    }
+
+    /* Divider */
+    .sep {
+      height: 1px;
+      background: var(--border-subtle);
+      margin: 4px 20px 16px;
+      flex-shrink: 0;
+    }
+
+    /* Toggle */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      gap: 12px;
+      transition: border-color 0.15s;
+    }
+
+    .toggle-row:has(input:checked) { border-color: rgba(26,115,232,0.5); }
+
+    .toggle-info strong {
+      font-size: 13px;
+      font-weight: 500;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .toggle-info small {
+      font-size: 11px;
+      color: var(--text-2);
+    }
+
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input { display: none; }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: var(--border);
+      border-radius: 11px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .slider::after {
+      content: '';
+      position: absolute;
+      left: 3px; top: 3px;
+      width: 16px; height: 16px;
+      background: white;
+      border-radius: 50%;
+      transition: transform 0.2s;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+
+    .switch input:checked ~ .slider { background: var(--primary); }
+    .switch input:checked ~ .slider::after { transform: translateX(16px); }
+    .switch input:disabled ~ .slider { opacity: 0.4; cursor: not-allowed; }
+
+    /* Error banner */
+    #errorBanner {
+      display: none;
+      margin: 0 20px;
+      padding: 10px 14px;
+      background: var(--error-light);
+      border: 1px solid rgba(248,81,73,0.4);
+      border-radius: var(--radius);
+      font-size: 12px;
+      color: var(--error);
+      line-height: 1.5;
+    }
+
+    /* Buttons */
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      font-size: 13px;
+      font-weight: 500;
+      font-family: var(--font);
+      cursor: pointer;
+      border: none;
+      transition: all 0.15s;
+      letter-spacing: -0.01em;
+    }
+
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.1), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      box-shadow: 0 4px 12px rgba(26,115,232,0.35);
+      transform: translateY(-1px);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--error);
+      border: 1px solid rgba(248,81,73,0.5);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: var(--error-light);
+      border-color: var(--error);
+    }
+
+    .btn-ghost {
+      background: var(--surface2);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface3);
+      color: var(--text);
+    }
+
+    /* Footer note */
+    .footnote {
+      padding: 16px 20px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: auto;
+    }
+
+    .footnote-item {
+      font-size: 11px;
+      color: var(--text-3);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ── Right panel ─────────────────────────────────────────────────────────── */
+    .panel-right {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* Status bar */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 24px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--text-3);
+    }
+
+    .status-dot.idle      { background: var(--text-3); }
+    .status-dot.starting  { background: var(--primary); animation: blink 0.8s ease-in-out infinite; }
+    .status-dot.running   { background: var(--primary); animation: pulse-ring 1.5s ease-in-out infinite; }
+    .status-dot.confirm   { background: var(--warning); }
+    .status-dot.done      { background: var(--success); }
+    .status-dot.error     { background: var(--error); }
+    .status-dot.cancelled { background: var(--warning); }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.2; }
+    }
+
+    @keyframes pulse-ring {
+      0%        { box-shadow: 0 0 0 0 rgba(26,115,232,0.6); }
+      70%       { box-shadow: 0 0 0 5px rgba(26,115,232,0); }
+      100%      { box-shadow: 0 0 0 0 rgba(26,115,232,0); }
+    }
+
+    .status-main { font-size: 13px; font-weight: 500; }
+
+    .status-sub {
+      font-size: 12px;
+      color: var(--text-2);
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Stats */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      transition: border-color 0.25s, transform 0.1s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      border-radius: 2px 2px 0 0;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+
+    .stat-card.scanned::before { background: var(--primary); }
+    .stat-card.removed::before { background: var(--success); }
+    .stat-card.failed::before  { background: var(--error); }
+
+    .stat-card.active { transform: translateY(-1px); }
+    .stat-card.active::before { opacity: 1; }
+    .stat-card.scanned.active { border-color: rgba(26,115,232,0.4); }
+    .stat-card.removed.active { border-color: rgba(46,160,67,0.4); }
+    .stat-card.failed.active  { border-color: rgba(248,81,73,0.4); }
+
+    .stat-icon {
+      font-size: 16px;
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    .stat-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      transition: color 0.2s;
+    }
+
+    .stat-card.scanned .stat-value { color: var(--primary); }
+    .stat-card.removed .stat-value { color: var(--success); }
+    .stat-card.failed  .stat-value { color: var(--text-2); }
+    .stat-card.failed.active .stat-value { color: var(--error); }
+
+    /* Log area */
+    .log-header {
+      display: flex;
+      align-items: center;
+      padding: 10px 24px 6px;
+      flex-shrink: 0;
+    }
+
+    .log-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--text-3);
+    }
+
+    .log-actions { margin-left: auto; display: flex; gap: 6px; }
+
+    .log-btn {
+      font-size: 11px;
+      color: var(--text-2);
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 3px 8px;
+      cursor: pointer;
+      font-family: var(--font);
+      transition: all 0.15s;
+    }
+
+    .log-btn:hover { background: var(--surface); border-color: var(--border); color: var(--text); }
+
+    #logBox {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 24px 20px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.8;
+    }
+
+    #logBox::-webkit-scrollbar { width: 5px; }
+    #logBox::-webkit-scrollbar-track { background: transparent; }
+    #logBox::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .log-empty {
+      font-family: var(--font);
+      font-size: 13px;
+      color: var(--text-3);
+      text-align: center;
+      padding: 48px 0;
+    }
+
+    .log-empty span { display: block; font-size: 28px; margin-bottom: 8px; }
+
+    .log-line {
+      display: block;
+      padding: 0;
+      color: var(--text-2);
+      white-space: pre-wrap;
+      word-break: break-all;
+      animation: fadeIn 0.15s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(2px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .log-line.ok      { color: #57ab5a; }
+    .log-line.err     { color: #f85149; }
+    .log-line.warn    { color: var(--warning); }
+    .log-line.dry     { color: #79c0ff; }
+    .log-line.done    { color: var(--success); font-weight: 500; }
+    .log-line.system  { color: var(--text-3); font-style: italic; }
+    .log-line.sep     { color: var(--text-3); }
+
+    /* ── Responsive ──────────────────────────────────────────────────────────── */
+    @media (max-width: 800px) {
+      body { overflow: auto; }
+      main { grid-template-columns: 1fr; height: auto; }
+      .panel-right { min-height: 70vh; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header>
+    <div class="header-icon">🗑</div>
+    <div class="header-text">
+      <h1>Drive Cleanup Tool</h1>
+      <p>Gỡ quyền truy cập Google Drive theo đệ quy — hỗ trợ Drive lớn</p>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ── LEFT: CONFIG PANEL ─────────────────────────────────────────────── -->
+    <div class="panel-left">
+
+      <!-- Config section -->
+      <div class="section" style="padding-top:20px;">
+        <div class="section-label">Cấu hình</div>
+
+        <div class="field">
+          <label for="email">Email cần gỡ quyền</label>
+          <input type="email" id="email" placeholder="user@gmail.com">
+        </div>
+
+        <div class="field">
+          <label for="folderId">
+            Folder ID
+            <span class="badge">từ URL Drive</span>
+          </label>
+          <input type="text" id="folderId" placeholder="1AbCdEfGhIjKlMnOpQrStUvWxYz">
+          <div class="field-hint">
+            Mở folder → copy phần cuối URL:<br>
+            <code>.../folders/<strong>ID_Ở_ĐÂY</strong></code>
+          </div>
+        </div>
+      </div>
+
+      <div class="sep"></div>
+
+      <!-- Options section -->
+      <div class="section">
+        <div class="section-label">Quy trình</div>
+        <div class="toggle-row">
+          <div class="toggle-info">
+            <strong>Quét trước, gỡ sau</strong>
+            <small>Không xóa quyền cho tới khi bạn xác nhận</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error banner -->
+      <div id="errorBanner"></div>
+
+      <div class="sep"></div>
+
+      <!-- Actions section -->
+      <div class="section">
+        <div class="section-label">Hành động</div>
+        <div class="btn-group">
+          <button class="btn btn-primary" id="btnStart" onclick="handleStart()">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2.75A.75.75 0 0 1 4.5 2l9 5.25a.75.75 0 0 1 0 1.5L4.5 14A.75.75 0 0 1 3 13.25v-10.5z"/></svg>
+            Quét quyền
+          </button>
+          <button class="btn btn-primary" id="btnConfirm" onclick="handleConfirm()" disabled>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0z"/></svg>
+            Xác nhận gỡ quyền
+          </button>
+          <button class="btn btn-danger" id="btnCancel" onclick="handleCancel()" disabled>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/></svg>
+            Hủy giữa chừng
+          </button>
+          <button class="btn btn-ghost" id="btnReset" onclick="handleReset()">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Footnote -->
+      <div class="footnote">
+        <div class="footnote-item">⏱ Tự động xử lý timeout — tiếp tục sau 60s</div>
+        <div class="footnote-item">💾 Checkpoint lưu vào PropertiesService</div>
+        <div class="footnote-item">🔒 Chỉ gỡ quyền trực tiếp (direct permission)</div>
+      </div>
+    </div>
+
+    <!-- ── RIGHT: PROGRESS PANEL ──────────────────────────────────────────── -->
+    <div class="panel-right">
+
+      <!-- Status bar -->
+      <div class="status-bar">
+        <div class="status-dot idle" id="statusDot"></div>
+        <span class="status-main" id="statusText">Sẵn sàng</span>
+        <span class="status-sub" id="statusSub"></span>
+      </div>
+
+      <!-- Stats cards -->
+      <div class="stats-row">
+        <div class="stat-card scanned" id="cardScanned">
+          <span class="stat-icon">🔍</span>
+          <div class="stat-label">Đã quét</div>
+          <div class="stat-value" id="statScanned">0</div>
+        </div>
+        <div class="stat-card removed" id="cardRemoved">
+          <span class="stat-icon">🗑</span>
+          <div class="stat-label" id="labelRemoved">Tìm thấy</div>
+          <div class="stat-value" id="statRemoved">0</div>
+        </div>
+        <div class="stat-card failed" id="cardFailed">
+          <span class="stat-icon">⚠️</span>
+          <div class="stat-label">Lỗi / Bỏ qua</div>
+          <div class="stat-value" id="statFailed">0</div>
+        </div>
+      </div>
+
+      <!-- Log -->
+      <div class="log-header">
+        <div class="log-title">Execution Log</div>
+        <div class="log-actions">
+          <button class="log-btn" onclick="toggleAutoScroll()" id="btnAutoScroll">↓ Auto-scroll</button>
+          <button class="log-btn" onclick="clearLog()">Xóa</button>
+        </div>
+      </div>
+
+      <div id="logBox">
+        <div class="log-empty" id="logEmpty">
+          <span>🛰</span>
+          Nhập cấu hình ← và bấm Bắt đầu
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <script>
+    // ── State ──────────────────────────────────────────────────────────────────
+    var pollTimer   = null;
+    var lastLogLen  = 0;
+    var isRunning   = false;
+    var autoScroll  = true;
+    var lastProgressUpdatedAt = '';
+    var activeJobId = '';
+
+    // ── Polling ────────────────────────────────────────────────────────────────
+
+    function startPolling() {
+      stopPolling();
+      poll(); // poll ngay lập tức 1 lần
+      pollTimer = setInterval(poll, 1000);
+    }
+
+    function stopPolling() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    function poll() {
+      google.script.run
+        .withSuccessHandler(onProgress)
+        .withFailureHandler(function(err) { console.warn('poll error', err); })
+        .getProgress();
+    }
+
+    function onProgress(p) {
+      if (activeJobId && p.jobId && p.jobId !== activeJobId) {
+        return;
+      }
+      if (!activeJobId && p.jobId && (p.status === 'scanning' || p.status === 'removing' || p.status === 'awaiting_confirm')) {
+        activeJobId = p.jobId;
+      }
+      if (p.updatedAt && lastProgressUpdatedAt && p.updatedAt < lastProgressUpdatedAt) {
+        return;
+      }
+      if (p.updatedAt) {
+        lastProgressUpdatedAt = p.updatedAt;
+      }
+
+      updateStats(p.stats, p.status, p.phase);
+      appendNewLogs(p.logs || []);
+
+      var passNote = (p.pass > 1) ? ' · lần ' + p.pass : '';
+      var scanned  = (p.stats && p.stats.scanned) ? p.stats.scanned.toLocaleString('vi') : '0';
+      var found    = (p.stats && p.stats.found) ? p.stats.found.toLocaleString('vi') : '0';
+      var removed  = (p.stats && p.stats.removed) ? p.stats.removed.toLocaleString('vi') : '0';
+
+      if (p.status === 'scanning') {
+        setStatus('running', 'Đã quét ' + scanned + ' mục · tìm thấy ' + found + passNote);
+        setConfirmReady(false);
+      } else if (p.status === 'awaiting_confirm') {
+        setStatus('confirm', 'Tìm thấy ' + found + ' mục · chờ xác nhận');
+        setRunning(false);
+        setConfirmReady((p.stats && p.stats.found) > 0);
+        stopPolling();
+      } else if (p.status === 'removing') {
+        setStatus('running', 'Đã gỡ ' + removed + '/' + found + ' mục' + passNote);
+        setConfirmReady(false);
+      } else if (p.status === 'done') {
+        setStatus('done', 'Hoàn tất' + passNote);
+        setRunning(false);
+        setConfirmReady(false);
+        stopPolling();
+      } else if (p.status === 'cancelled') {
+        setStatus('cancelled', 'Đã hủy');
+        setRunning(false);
+        setConfirmReady(false);
+        stopPolling();
+      } else if (p.status === 'error') {
+        setStatus('error', 'Có lỗi xảy ra');
+        setRunning(false);
+        setConfirmReady(false);
+        stopPolling();
+      } else if (p.status === 'idle') {
+        stopPolling();
+      }
+    }
+
+    // ── Actions ────────────────────────────────────────────────────────────────
+
+    function handleStart() {
+      var email    = document.getElementById('email').value.trim();
+      var folderId = document.getElementById('folderId').value.trim();
+
+      showError('');
+
+      if (!email)    { showError('⚠ Vui lòng nhập email cần gỡ quyền.'); return; }
+      if (!email.includes('@')) { showError('⚠ Email không hợp lệ.'); return; }
+      if (!folderId) { showError('⚠ Vui lòng nhập Folder ID.'); return; }
+
+      // Reset UI
+      clearLog();
+      lastLogLen = 0;
+      lastProgressUpdatedAt = '';
+      activeJobId = '';
+      updateStats({ scanned: 0, found: 0, removed: 0, failed: 0 }, 'scanning');
+      setStatus('starting', 'Đang kết nối...');
+      setRunning(true);
+      setConfirmReady(false);
+
+      addLocalLog('▶ Chế độ: QUÉT TRƯỚC — chưa gỡ quyền', 'system');
+      addLocalLog('Email   : ' + email,    'system');
+      addLocalLog('Folder  : ' + folderId, 'system');
+      addLocalLog('Đang kết nối Google Drive...', 'system');
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.jobId) activeJobId = res.jobId;
+          setStatus('running', 'Đang khởi động...');
+          startPolling();
+          kickWorker();
+        })
+        .withFailureHandler(function(err) {
+          setStatus('error');
+          setRunning(false);
+          showError('Lỗi: ' + (err.message || JSON.stringify(err)));
+          addLocalLog('✗ ' + (err.message || err), 'err');
+        })
+        .startJob(email, folderId);
+    }
+
+    function handleConfirm() {
+      showError('');
+      setRunning(true);
+      setConfirmReady(false);
+      setStatus('starting', 'Đang xác nhận...');
+      addLocalLog('▶ Xác nhận gỡ quyền. Bắt đầu xử lý danh sách đã quét...', 'warn');
+
+      google.script.run
+        .withSuccessHandler(function() {
+          setStatus('running', 'Đang gỡ quyền...');
+          startPolling();
+          kickWorker();
+        })
+        .withFailureHandler(function(err) {
+          setStatus('error');
+          setRunning(false);
+          showError('Lỗi xác nhận: ' + (err.message || JSON.stringify(err)));
+          addLocalLog('✗ ' + (err.message || err), 'err');
+        })
+        .confirmRemoval();
+    }
+
+    function kickWorker() {
+      var jobId = activeJobId;
+      google.script.run
+        .withSuccessHandler(function() {
+          poll();
+        })
+        .withFailureHandler(function(err) {
+          setStatus('error');
+          setRunning(false);
+          stopPolling();
+          showError('Lỗi xử lý: ' + (err.message || JSON.stringify(err)));
+          addLocalLog('✗ ' + (err.message || err), 'err');
+          poll();
+        })
+        .continueRemoveAccess(jobId);
+    }
+
+    function handleCancel() {
+      if (!isRunning) return;
+      setRunning(false);
+      setStatus('cancelled');
+      stopPolling();
+      addLocalLog('🛑 Đang gửi lệnh hủy...', 'warn');
+
+      google.script.run
+        .withSuccessHandler(function() {
+          addLocalLog('🛑 Đã hủy thành công.', 'warn');
+        })
+        .withFailureHandler(function(err) {
+          addLocalLog('✗ Lỗi khi hủy: ' + err.message, 'err');
+        })
+        .cancelJob(activeJobId);
+    }
+
+    function handleReset() {
+      if (isRunning) return;
+      if (activeJobId) {
+        google.script.run.cancelJob(activeJobId);
+      }
+      clearLog();
+      lastLogLen = 0;
+      lastProgressUpdatedAt = '';
+      activeJobId = '';
+      updateStats({ scanned: 0, found: 0, removed: 0, failed: 0 }, 'idle');
+      setStatus('idle');
+      showError('');
+      document.getElementById('email').value    = '';
+      document.getElementById('folderId').value = '';
+      setConfirmReady(false);
+    }
+
+    // ── UI helpers ─────────────────────────────────────────────────────────────
+
+    var STATUS_LABELS = {
+      idle:      'Sẵn sàng',
+      starting:  'Đang khởi động...',
+      running:   'Đang chạy...',
+      confirm:   'Chờ xác nhận',
+      done:      '✅ Hoàn tất',
+      error:     '❌ Lỗi',
+      cancelled: '🛑 Đã hủy'
+    };
+
+    function setStatus(status, sub) {
+      document.getElementById('statusDot').className = 'status-dot ' + status;
+      document.getElementById('statusText').textContent = STATUS_LABELS[status] || status;
+      document.getElementById('statusSub').textContent  = sub || '';
+    }
+
+    function setRunning(running) {
+      isRunning = running;
+      document.getElementById('btnStart').disabled  = running;
+      document.getElementById('btnConfirm').disabled = true;
+      document.getElementById('btnCancel').disabled = !running;
+      document.getElementById('btnReset').disabled  = running;
+      document.getElementById('email').disabled     = running;
+      document.getElementById('folderId').disabled  = running;
+    }
+
+    function setConfirmReady(ready) {
+      document.getElementById('btnConfirm').disabled = !ready;
+      document.getElementById('btnStart').disabled = ready || isRunning;
+      document.getElementById('btnCancel').disabled = !isRunning;
+      document.getElementById('btnReset').disabled = isRunning;
+      document.getElementById('email').disabled = isRunning || ready;
+      document.getElementById('folderId').disabled = isRunning || ready;
+    }
+
+    function updateStats(stats, status, phase) {
+      var s = stats || {};
+      var showRemoved = phase === 'remove' || status === 'removing';
+      document.getElementById('statScanned').textContent = fmt(s.scanned);
+      document.getElementById('statRemoved').textContent = showRemoved ? fmt(s.removed) : fmt(s.found);
+      document.getElementById('statFailed').textContent  = fmt(s.failed);
+      document.getElementById('labelRemoved').textContent = showRemoved ? 'Đã gỡ' : 'Tìm thấy';
+
+      // Highlight cards with activity
+      toggleCard('cardScanned', s.scanned > 0);
+      toggleCard('cardRemoved', (s.found || s.removed) > 0);
+      toggleCard('cardFailed',  s.failed  > 0);
+    }
+
+    function toggleCard(id, active) {
+      var el = document.getElementById(id);
+      if (active) el.classList.add('active');
+      else el.classList.remove('active');
+    }
+
+    function fmt(n) {
+      return (n || 0).toLocaleString('vi');
+    }
+
+    function showError(msg) {
+      var b = document.getElementById('errorBanner');
+      b.textContent = msg;
+      b.style.display = msg ? 'block' : 'none';
+      if (msg) {
+        b.style.margin = '0 20px 16px';
+      }
+    }
+
+    // ── Log ────────────────────────────────────────────────────────────────────
+
+    function appendNewLogs(lines) {
+      if (!lines || lines.length === 0) return;
+      var newLines = lines.slice(lastLogLen);
+      lastLogLen   = lines.length;
+      newLines.forEach(function(line) { addLocalLog(line); });
+    }
+
+    function addLocalLog(text, cls) {
+      var box   = document.getElementById('logBox');
+      var empty = document.getElementById('logEmpty');
+      if (empty) { empty.remove(); }
+
+      var el = document.createElement('span');
+      el.className  = 'log-line ' + (cls || classifyLine(text));
+      el.textContent = text + '\n';
+      box.appendChild(el);
+
+      if (autoScroll) box.scrollTop = box.scrollHeight;
+    }
+
+    function classifyLine(line) {
+      if (!line) return 'system';
+      if (line.startsWith('✓'))          return 'ok';
+      if (line.startsWith('✗'))          return 'err';
+      if (line.startsWith('⚠'))          return 'warn';
+      if (line.startsWith('• TÌM THẤY'))  return 'dry';
+      if (line.startsWith('• SẼ GỠ'))    return 'dry';
+      if (line.startsWith('✅'))          return 'done';
+      if (line.startsWith('🛑'))          return 'warn';
+      if (line.startsWith('⏸') ||
+          line.startsWith('▶') ||
+          line.startsWith('---'))        return 'sep';
+      return 'system';
+    }
+
+    function clearLog() {
+      var box = document.getElementById('logBox');
+      box.innerHTML = '';
+      lastLogLen = 0;
+    }
+
+    function toggleAutoScroll() {
+      autoScroll = !autoScroll;
+      var btn = document.getElementById('btnAutoScroll');
+      btn.textContent = autoScroll ? '↓ Auto-scroll' : '⏸ Auto-scroll';
+      btn.style.color = autoScroll ? '' : 'var(--warning)';
+    }
+  </script>
+</body>
+</html>
