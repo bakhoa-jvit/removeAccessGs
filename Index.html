@@ -193,65 +193,28 @@
       flex-shrink: 0;
     }
 
-    /* Toggle */
-    .toggle-row {
+    /* Workflow note */
+    .workflow-note {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
+      gap: 4px;
       padding: 12px 14px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      gap: 12px;
-      transition: border-color 0.15s;
     }
 
-    .toggle-row:has(input:checked) { border-color: rgba(26,115,232,0.5); }
-
-    .toggle-info strong {
+    .workflow-note strong {
       font-size: 13px;
       font-weight: 500;
       display: block;
-      margin-bottom: 2px;
     }
 
-    .toggle-info small {
+    .workflow-note small {
       font-size: 11px;
       color: var(--text-2);
+      line-height: 1.5;
     }
-
-    .switch {
-      position: relative;
-      width: 38px;
-      height: 22px;
-      flex-shrink: 0;
-    }
-
-    .switch input { display: none; }
-
-    .slider {
-      position: absolute;
-      inset: 0;
-      background: var(--border);
-      border-radius: 11px;
-      cursor: pointer;
-      transition: background 0.2s;
-    }
-
-    .slider::after {
-      content: '';
-      position: absolute;
-      left: 3px; top: 3px;
-      width: 16px; height: 16px;
-      background: white;
-      border-radius: 50%;
-      transition: transform 0.2s;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-    }
-
-    .switch input:checked ~ .slider { background: var(--primary); }
-    .switch input:checked ~ .slider::after { transform: translateX(16px); }
-    .switch input:disabled ~ .slider { opacity: 0.4; cursor: not-allowed; }
 
     /* Error banner */
     #errorBanner {
@@ -291,6 +254,26 @@
 
     .btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
 
+    .btn.loading { opacity: 0.85; }
+
+    .btn-spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      display: none;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    .btn.loading .btn-spinner { display: inline-block; }
+    .btn.loading svg { display: none; }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
     .btn-primary {
       background: var(--primary);
       color: #fff;
@@ -324,6 +307,36 @@
       background: var(--surface3);
       color: var(--text);
     }
+
+    .btn-reset {
+      margin-top: 8px;
+      color: var(--warning);
+      border-color: rgba(210,153,34,0.42);
+      background: rgba(210,153,34,0.07);
+    }
+
+    .btn-reset:hover:not(:disabled) {
+      color: var(--warning);
+      border-color: rgba(210,153,34,0.68);
+      background: rgba(210,153,34,0.13);
+    }
+
+    /* Reset note */
+    .reset-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      padding: 9px 12px;
+      margin-top: 4px;
+      background: rgba(210,153,34,0.07);
+      border: 1px solid rgba(210,153,34,0.25);
+      border-radius: var(--radius);
+      font-size: 11px;
+      color: var(--text-2);
+      line-height: 1.5;
+    }
+
+    .reset-note svg { flex-shrink: 0; margin-top: 1px; color: var(--warning); }
 
     /* Footer note */
     .footnote {
@@ -375,7 +388,7 @@
     .status-dot.confirm   { background: var(--warning); }
     .status-dot.done      { background: var(--success); }
     .status-dot.error     { background: var(--error); }
-    .status-dot.cancelled { background: var(--warning); }
+    .status-dot.paused    { background: var(--warning); }
 
     @keyframes blink {
       0%, 100% { opacity: 1; }
@@ -400,7 +413,7 @@
     /* Stats */
     .stats-row {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 12px;
       padding: 16px 24px;
       border-bottom: 1px solid var(--border-subtle);
@@ -428,12 +441,14 @@
     }
 
     .stat-card.scanned::before { background: var(--primary); }
+    .stat-card.found::before   { background: var(--success); }
     .stat-card.removed::before { background: var(--success); }
     .stat-card.failed::before  { background: var(--error); }
 
     .stat-card.active { transform: translateY(-1px); }
     .stat-card.active::before { opacity: 1; }
     .stat-card.scanned.active { border-color: rgba(26,115,232,0.4); }
+    .stat-card.found.active   { border-color: rgba(46,160,67,0.4); }
     .stat-card.removed.active { border-color: rgba(46,160,67,0.4); }
     .stat-card.failed.active  { border-color: rgba(248,81,73,0.4); }
 
@@ -462,6 +477,7 @@
     }
 
     .stat-card.scanned .stat-value { color: var(--primary); }
+    .stat-card.found .stat-value   { color: var(--success); }
     .stat-card.removed .stat-value { color: var(--success); }
     .stat-card.failed  .stat-value { color: var(--text-2); }
     .stat-card.failed.active .stat-value { color: var(--error); }
@@ -594,11 +610,9 @@
       <!-- Options section -->
       <div class="section">
         <div class="section-label">Quy trình</div>
-        <div class="toggle-row">
-          <div class="toggle-info">
-            <strong>Quét trước, gỡ sau</strong>
-            <small>Không xóa quyền cho tới khi bạn xác nhận</small>
-          </div>
+        <div class="workflow-note">
+          <strong>Quét liên tục</strong>
+          <small>Trong lúc quét, hệ thống sẽ tạo các checkpoint. Có thể bấm Ngưng để tạm dừng và Xác nhận gỡ quyền nếu đã tìm thấy dữ liệu.</small>
         </div>
       </div>
 
@@ -612,28 +626,35 @@
         <div class="section-label">Hành động</div>
         <div class="btn-group">
           <button class="btn btn-primary" id="btnStart" onclick="handleStart()">
+            <span class="btn-spinner"></span>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2.75A.75.75 0 0 1 4.5 2l9 5.25a.75.75 0 0 1 0 1.5L4.5 14A.75.75 0 0 1 3 13.25v-10.5z"/></svg>
             Quét quyền
           </button>
           <button class="btn btn-primary" id="btnConfirm" onclick="handleConfirm()" disabled>
+            <span class="btn-spinner"></span>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0z"/></svg>
             Xác nhận gỡ quyền
           </button>
-          <button class="btn btn-danger" id="btnCancel" onclick="handleCancel()" disabled>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/></svg>
-            Hủy giữa chừng
+          <button class="btn btn-danger" id="btnCancel" onclick="handlePauseOrContinue()" disabled data-mode="pause">
+            <span class="btn-spinner"></span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4.25 2A1.25 1.25 0 0 0 3 3.25v9.5A1.25 1.25 0 0 0 4.25 14h1.5A1.25 1.25 0 0 0 7 12.75v-9.5A1.25 1.25 0 0 0 5.75 2h-1.5Zm6 0A1.25 1.25 0 0 0 9 3.25v9.5A1.25 1.25 0 0 0 10.25 14h1.5A1.25 1.25 0 0 0 13 12.75v-9.5A1.25 1.25 0 0 0 11.75 2h-1.5Z"/></svg>
+            <span id="pauseButtonText">Ngưng</span>
           </button>
-          <button class="btn btn-ghost" id="btnReset" onclick="handleReset()">
+          <button class="btn btn-ghost btn-reset" id="btnReset" onclick="handleReset()">
+            <span class="btn-spinner"></span>
             <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"/></svg>
-            Reset
+            Reset checkpoint
           </button>
+          <div class="reset-note">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575ZM8 5a.75.75 0 0 0-.75.75v2.5a.75.75 0 0 0 1.5 0v-2.5A.75.75 0 0 0 8 5Zm1 6a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z"/></svg>
+            <span>Nút Reset checkpoint chỉ dùng khi UI bị kẹt, log không cập nhật hoặc bạn muốn bỏ hẳn tiến trình cũ để bắt đầu job mới. Thao tác này xóa checkpoint hiện tại; nếu job cũ còn chạy trên server, nó sẽ tự dừng ở lần kiểm tra kế tiếp.</span>
+          </div>
         </div>
       </div>
 
       <!-- Footnote -->
       <div class="footnote">
-        <div class="footnote-item">⏱ Tự động xử lý timeout — tiếp tục sau 60s</div>
-        <div class="footnote-item">💾 Checkpoint lưu vào PropertiesService</div>
+        <div class="footnote-item">⏱ Tự động xử lý timeout — tiếp tục sau vài giây</div>
         <div class="footnote-item">🔒 Chỉ gỡ quyền trực tiếp (direct permission)</div>
       </div>
     </div>
@@ -655,9 +676,14 @@
           <div class="stat-label">Đã quét</div>
           <div class="stat-value" id="statScanned">0</div>
         </div>
-        <div class="stat-card removed" id="cardRemoved">
+        <div class="stat-card found" id="cardFound">
           <span class="stat-icon">🗑</span>
-          <div class="stat-label" id="labelRemoved">Tìm thấy</div>
+          <div class="stat-label">Tìm thấy</div>
+          <div class="stat-value" id="statFound">0</div>
+        </div>
+        <div class="stat-card removed" id="cardRemoved">
+          <span class="stat-icon">✓</span>
+          <div class="stat-label">Đã gỡ</div>
           <div class="stat-value" id="statRemoved">0</div>
         </div>
         <div class="stat-card failed" id="cardFailed">
@@ -694,6 +720,13 @@
     var autoScroll  = true;
     var lastProgressUpdatedAt = '';
     var activeJobId = '';
+    var resumeTimer = null;
+    var workerInFlight = false;
+    var pollInFlight = false;
+    var actionInFlight = false;
+    var loadingButtonId = '';
+    var confirmReady = false;
+    var checkpointContinueReady = false;
 
     // ── Polling ────────────────────────────────────────────────────────────────
 
@@ -708,9 +741,17 @@
     }
 
     function poll() {
+      if (pollInFlight) return;
+      pollInFlight = true;
       google.script.run
-        .withSuccessHandler(onProgress)
-        .withFailureHandler(function(err) { console.warn('poll error', err); })
+        .withSuccessHandler(function(p) {
+          pollInFlight = false;
+          onProgress(p);
+        })
+        .withFailureHandler(function(err) {
+          pollInFlight = false;
+          console.warn('poll error', err);
+        })
         .getProgress();
     }
 
@@ -718,7 +759,7 @@
       if (activeJobId && p.jobId && p.jobId !== activeJobId) {
         return;
       }
-      if (!activeJobId && p.jobId && (p.status === 'scanning' || p.status === 'removing' || p.status === 'awaiting_confirm')) {
+      if (!activeJobId && p.jobId && p.status !== 'idle') {
         activeJobId = p.jobId;
       }
       if (p.updatedAt && lastProgressUpdatedAt && p.updatedAt < lastProgressUpdatedAt) {
@@ -730,6 +771,7 @@
 
       updateStats(p.stats, p.status, p.phase);
       appendNewLogs(p.logs || []);
+      scheduleResumeIfNeeded(p);
 
       var passNote = (p.pass > 1) ? ' · lần ' + p.pass : '';
       var scanned  = (p.stats && p.stats.scanned) ? p.stats.scanned.toLocaleString('vi') : '0';
@@ -737,32 +779,59 @@
       var removed  = (p.stats && p.stats.removed) ? p.stats.removed.toLocaleString('vi') : '0';
 
       if (p.status === 'scanning') {
+        if (actionInFlight && loadingButtonId === 'btnStart') setActionInFlight(false);
+        isRunning = true;
+        setPauseButtonMode('pause', true);
         setStatus('running', 'Đã quét ' + scanned + ' mục · tìm thấy ' + found + passNote);
         setConfirmReady(false);
+        setCheckpointContinueReady(false);
+      } else if (p.status === 'pause_requested') {
+        isRunning = true;
+        setPauseButtonMode('pause', true);
+        setStatus('paused', 'Đã gửi yêu cầu ngưng · đang chờ checkpoint an toàn');
+        setConfirmReady(false);
+        setCheckpointContinueReady(false);
       } else if (p.status === 'awaiting_confirm') {
-        setStatus('confirm', 'Tìm thấy ' + found + ' mục · chờ xác nhận');
+        if (actionInFlight && loadingButtonId === 'btnCancel') setActionInFlight(false);
+        workerInFlight = false;
+        var pending = p.pendingRemove ? p.pendingRemove.toLocaleString('vi') : found;
+        var confirmLabel = p.batchConfirmRemoval ? 'Batch này có ' + pending + ' mục' : 'Tìm thấy ' + pending + ' mục';
+        setStatus('confirm', confirmLabel + ' · chờ xác nhận gỡ');
         setRunning(false);
         setConfirmReady((p.stats && p.stats.found) > 0);
+        setCheckpointContinueReady(p.phase === 'scan' && p.resumePhase !== 'done');
         stopPolling();
       } else if (p.status === 'removing') {
+        if (actionInFlight && loadingButtonId === 'btnConfirm') setActionInFlight(false);
+        isRunning = true;
+        setPauseButtonMode('continue', false);
         setStatus('running', 'Đã gỡ ' + removed + '/' + found + ' mục' + passNote);
         setConfirmReady(false);
+        setCheckpointContinueReady(false);
       } else if (p.status === 'done') {
+        workerInFlight = false;
         setStatus('done', 'Hoàn tất' + passNote);
         setRunning(false);
         setConfirmReady(false);
+        setCheckpointContinueReady(false);
         stopPolling();
-      } else if (p.status === 'cancelled') {
-        setStatus('cancelled', 'Đã hủy');
+      } else if (p.status === 'paused') {
+        if (actionInFlight && loadingButtonId === 'btnCancel') setActionInFlight(false);
+        workerInFlight = false;
+        setStatus('paused', 'Đã lưu checkpoint · bấm Tiếp tục để quét tiếp');
         setRunning(false);
         setConfirmReady(false);
+        setCheckpointContinueReady(true);
         stopPolling();
       } else if (p.status === 'error') {
+        workerInFlight = false;
         setStatus('error', 'Có lỗi xảy ra');
         setRunning(false);
         setConfirmReady(false);
+        setCheckpointContinueReady(false);
         stopPolling();
       } else if (p.status === 'idle') {
+        setCheckpointContinueReady(false);
         stopPolling();
       }
     }
@@ -780,6 +849,10 @@
       if (!folderId) { showError('⚠ Vui lòng nhập Folder ID.'); return; }
 
       // Reset UI
+      setActionInFlight(true, 'btnStart');
+      if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+      workerInFlight = false;
+      pollInFlight = false;
       clearLog();
       lastLogLen = 0;
       lastProgressUpdatedAt = '';
@@ -789,19 +862,22 @@
       setRunning(true);
       setConfirmReady(false);
 
-      addLocalLog('▶ Chế độ: QUÉT TRƯỚC — chưa gỡ quyền', 'system');
+      addLocalLog('▶ Chế độ: QUÉT LIÊN TỤC — bấm Ngưng để checkpoint/xác nhận khi muốn', 'system');
       addLocalLog('Email   : ' + email,    'system');
       addLocalLog('Folder  : ' + folderId, 'system');
       addLocalLog('Đang kết nối Google Drive...', 'system');
 
       google.script.run
         .withSuccessHandler(function(res) {
+          setActionInFlight(false);
           if (res && res.jobId) activeJobId = res.jobId;
+          if (res && res.resumed) addLocalLog('▶ Phát hiện checkpoint cũ cùng Email + Folder ID, tiếp tục từ lần chạy trước...', 'sep');
           setStatus('running', 'Đang khởi động...');
           startPolling();
           kickWorker();
         })
         .withFailureHandler(function(err) {
+          setActionInFlight(false);
           setStatus('error');
           setRunning(false);
           showError('Lỗi: ' + (err.message || JSON.stringify(err)));
@@ -812,18 +888,22 @@
 
     function handleConfirm() {
       showError('');
-      setRunning(true);
+      setActionInFlight(true, 'btnConfirm');
+      setRunning(true, false);
       setConfirmReady(false);
+      setPauseButtonMode('continue', false);
       setStatus('starting', 'Đang xác nhận...');
-      addLocalLog('▶ Xác nhận gỡ quyền. Bắt đầu xử lý danh sách đã quét...', 'warn');
+      addLocalLog('▶ Xác nhận gỡ quyền cho các mục đang chờ...', 'warn');
 
       google.script.run
         .withSuccessHandler(function() {
+          setActionInFlight(false);
           setStatus('running', 'Đang gỡ quyền...');
           startPolling();
           kickWorker();
         })
         .withFailureHandler(function(err) {
+          setActionInFlight(false);
           setStatus('error');
           setRunning(false);
           showError('Lỗi xác nhận: ' + (err.message || JSON.stringify(err)));
@@ -833,12 +913,25 @@
     }
 
     function kickWorker() {
+      if (workerInFlight) return;
       var jobId = activeJobId;
+      workerInFlight = true;
       google.script.run
-        .withSuccessHandler(function() {
+        .withSuccessHandler(function(res) {
+          workerInFlight = false;
+          if (res && res.busy) {
+            setStatus('running', 'Đang chờ lượt chạy trước kết thúc...');
+            if (resumeTimer) return;
+            resumeTimer = setTimeout(function() {
+              resumeTimer = null;
+              kickWorker();
+            }, 5000);
+            return;
+          }
           poll();
         })
         .withFailureHandler(function(err) {
+          workerInFlight = false;
           setStatus('error');
           setRunning(false);
           stopPolling();
@@ -849,38 +942,120 @@
         .continueRemoveAccess(jobId);
     }
 
-    function handleCancel() {
+    function scheduleResumeIfNeeded(p) {
+      if (actionInFlight && loadingButtonId === 'btnCancel') return;
+      if (!isRunning || !p || resumeTimer || workerInFlight) return;
+      if (p.status !== 'scanning' && p.status !== 'removing') return;
+      if (!p.waitingForResume) return;
+
+      setStatus('running', 'Đã checkpoint · sẽ tự chạy tiếp sau vài giây');
+      resumeTimer = setTimeout(function() {
+        resumeTimer = null;
+        addLocalLog('▶ UI gọi tiếp job từ checkpoint...', 'sep');
+        kickWorker();
+      }, 5000);
+    }
+
+    function handlePauseOrContinue() {
+      var btn = document.getElementById('btnCancel');
+      if (btn.dataset.mode === 'continue') {
+        handleContinueScan();
+        return;
+      }
+      handlePause();
+    }
+
+    function handlePause() {
       if (!isRunning) return;
+      setActionInFlight(true, 'btnCancel');
       setRunning(false);
-      setStatus('cancelled');
+      setStatus('paused', 'Đang lưu checkpoint...');
       stopPolling();
-      addLocalLog('🛑 Đang gửi lệnh hủy...', 'warn');
+      if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+      addLocalLog('⏸ Đang yêu cầu ngưng tại checkpoint...', 'warn');
 
       google.script.run
         .withSuccessHandler(function() {
-          addLocalLog('🛑 Đã hủy thành công.', 'warn');
+          addLocalLog('⏸ Đã gửi yêu cầu ngưng. Đợi checkpoint cập nhật trong log.', 'warn');
+          startPolling();
         })
         .withFailureHandler(function(err) {
-          addLocalLog('✗ Lỗi khi hủy: ' + err.message, 'err');
+          setActionInFlight(false);
+          addLocalLog('✗ Lỗi khi ngưng: ' + err.message, 'err');
         })
-        .cancelJob(activeJobId);
+        .pauseJob(activeJobId);
+    }
+
+    function handleContinueScan() {
+      showError('');
+      setActionInFlight(true, 'btnCancel');
+      setCheckpointContinueReady(false);
+      setRunning(true);
+      setConfirmReady(false);
+      setStatus('starting', 'Đang tiếp tục quét...');
+      addLocalLog('▶ Tiếp tục quét từ checkpoint...', 'sep');
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.pauseRequested) {
+            setStatus('paused', 'Đang chờ checkpoint hoàn tất...');
+            startPolling();
+            return;
+          }
+          if (res && res.notReady) {
+            setActionInFlight(false);
+            setStatus('paused', 'Checkpoint chưa sẵn sàng để tiếp tục');
+            startPolling();
+            return;
+          }
+          setActionInFlight(false);
+          if (res && res.jobId) activeJobId = res.jobId;
+          startPolling();
+          if (res && res.alreadyRunning) poll();
+          else kickWorker();
+        })
+        .withFailureHandler(function(err) {
+          setActionInFlight(false);
+          setStatus('error');
+          setRunning(false);
+          showError('Lỗi tiếp tục quét: ' + (err.message || JSON.stringify(err)));
+          addLocalLog('✗ ' + (err.message || err), 'err');
+        })
+        .continueScanOnly();
     }
 
     function handleReset() {
       if (isRunning) return;
-      if (activeJobId) {
-        google.script.run.cancelJob(activeJobId);
-      }
-      clearLog();
-      lastLogLen = 0;
-      lastProgressUpdatedAt = '';
-      activeJobId = '';
-      updateStats({ scanned: 0, found: 0, removed: 0, failed: 0 }, 'idle');
-      setStatus('idle');
       showError('');
-      document.getElementById('email').value    = '';
-      document.getElementById('folderId').value = '';
-      setConfirmReady(false);
+      setActionInFlight(true, 'btnReset');
+      if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+      workerInFlight = false;
+      pollInFlight = false;
+      stopPolling();
+      setStatus('starting', 'Đang reset...');
+
+      google.script.run
+        .withSuccessHandler(function() {
+          setActionInFlight(false);
+          clearLog();
+          lastLogLen = 0;
+          lastProgressUpdatedAt = '';
+          activeJobId = '';
+          updateStats({ scanned: 0, found: 0, removed: 0, failed: 0 }, 'idle');
+          setStatus('idle', 'Đã xóa checkpoint');
+          setRunning(false);
+          setConfirmReady(false);
+          document.getElementById('email').value    = '';
+          document.getElementById('folderId').value = '';
+        })
+        .withFailureHandler(function(err) {
+          setActionInFlight(false);
+          setStatus('error');
+          setRunning(false);
+          showError('Lỗi reset: ' + (err.message || JSON.stringify(err)));
+          addLocalLog('✗ ' + (err.message || err), 'err');
+        })
+        .clearCheckpoint();
     }
 
     // ── UI helpers ─────────────────────────────────────────────────────────────
@@ -892,7 +1067,7 @@
       confirm:   'Chờ xác nhận',
       done:      '✅ Hoàn tất',
       error:     '❌ Lỗi',
-      cancelled: '🛑 Đã hủy'
+      paused:    '⏸ Đã ngưng'
     };
 
     function setStatus(status, sub) {
@@ -901,36 +1076,71 @@
       document.getElementById('statusSub').textContent  = sub || '';
     }
 
-    function setRunning(running) {
+    function setRunning(running, canPause) {
       isRunning = running;
-      document.getElementById('btnStart').disabled  = running;
-      document.getElementById('btnConfirm').disabled = true;
-      document.getElementById('btnCancel').disabled = !running;
-      document.getElementById('btnReset').disabled  = running;
-      document.getElementById('email').disabled     = running;
-      document.getElementById('folderId').disabled  = running;
+      if (running && canPause !== false) setPauseButtonMode('pause', true);
+      refreshControls();
     }
 
     function setConfirmReady(ready) {
-      document.getElementById('btnConfirm').disabled = !ready;
-      document.getElementById('btnStart').disabled = ready || isRunning;
-      document.getElementById('btnCancel').disabled = !isRunning;
-      document.getElementById('btnReset').disabled = isRunning;
-      document.getElementById('email').disabled = isRunning || ready;
-      document.getElementById('folderId').disabled = isRunning || ready;
+      confirmReady = ready;
+      if (!isRunning && !ready) setCheckpointContinueReady(false);
+      refreshControls();
+    }
+
+    function setCheckpointContinueReady(ready) {
+      checkpointContinueReady = ready;
+      if (ready) {
+        setPauseButtonMode('continue', true);
+      } else if (!isRunning && !actionInFlight) {
+        setPauseButtonMode('pause', false);
+      }
+      refreshControls();
+    }
+
+    function setPauseButtonMode(mode, enabled) {
+      var btn = document.getElementById('btnCancel');
+      btn.dataset.mode = mode;
+      document.getElementById('pauseButtonText').textContent = mode === 'continue' ? 'Tiếp tục' : 'Ngưng';
+      btn.dataset.enabled = enabled ? 'true' : 'false';
+      refreshControls();
+    }
+
+    function setActionInFlight(inFlight, buttonId) {
+      actionInFlight = inFlight;
+      loadingButtonId = inFlight ? (buttonId || '') : '';
+      refreshControls();
+    }
+
+    function refreshControls() {
+      var buttonIds = ['btnStart', 'btnConfirm', 'btnCancel', 'btnReset'];
+      for (var i = 0; i < buttonIds.length; i++) {
+        var button = document.getElementById(buttonIds[i]);
+        if (buttonIds[i] === loadingButtonId) button.classList.add('loading');
+        else button.classList.remove('loading');
+      }
+
+      var pauseBtn = document.getElementById('btnCancel');
+      var pauseEnabled = pauseBtn.dataset.enabled === 'true';
+      document.getElementById('btnStart').disabled = actionInFlight || isRunning || confirmReady;
+      document.getElementById('btnConfirm').disabled = actionInFlight || !confirmReady;
+      pauseBtn.disabled = actionInFlight || !pauseEnabled;
+      document.getElementById('btnReset').disabled = actionInFlight || isRunning;
+      document.getElementById('email').disabled = actionInFlight || isRunning || confirmReady;
+      document.getElementById('folderId').disabled = actionInFlight || isRunning || confirmReady;
     }
 
     function updateStats(stats, status, phase) {
       var s = stats || {};
-      var showRemoved = phase === 'remove' || status === 'removing';
       document.getElementById('statScanned').textContent = fmt(s.scanned);
-      document.getElementById('statRemoved').textContent = showRemoved ? fmt(s.removed) : fmt(s.found);
+      document.getElementById('statFound').textContent   = fmt(s.found);
+      document.getElementById('statRemoved').textContent = fmt(s.removed);
       document.getElementById('statFailed').textContent  = fmt(s.failed);
-      document.getElementById('labelRemoved').textContent = showRemoved ? 'Đã gỡ' : 'Tìm thấy';
 
       // Highlight cards with activity
       toggleCard('cardScanned', s.scanned > 0);
-      toggleCard('cardRemoved', (s.found || s.removed) > 0);
+      toggleCard('cardFound',   s.found   > 0);
+      toggleCard('cardRemoved', s.removed > 0);
       toggleCard('cardFailed',  s.failed  > 0);
     }
 
@@ -969,10 +1179,22 @@
 
       var el = document.createElement('span');
       el.className  = 'log-line ' + (cls || classifyLine(text));
-      el.textContent = text + '\n';
+      el.textContent = '[' + formatLogTime(new Date()) + '] ' + text + '\n';
       box.appendChild(el);
 
       if (autoScroll) box.scrollTop = box.scrollHeight;
+    }
+
+    function formatLogTime(d) {
+      return [
+        pad2(d.getHours()),
+        pad2(d.getMinutes()),
+        pad2(d.getSeconds())
+      ].join(':');
+    }
+
+    function pad2(n) {
+      return String(n).padStart(2, '0');
     }
 
     function classifyLine(line) {
@@ -983,7 +1205,6 @@
       if (line.startsWith('• TÌM THẤY'))  return 'dry';
       if (line.startsWith('• SẼ GỠ'))    return 'dry';
       if (line.startsWith('✅'))          return 'done';
-      if (line.startsWith('🛑'))          return 'warn';
       if (line.startsWith('⏸') ||
           line.startsWith('▶') ||
           line.startsWith('---'))        return 'sep';

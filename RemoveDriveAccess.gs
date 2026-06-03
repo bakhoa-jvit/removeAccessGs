@@ -21,11 +21,11 @@
  *   3. Xem kết quả ở Execution log (Ctrl+Enter).
  *
  *  XỬ LÝ TIMEOUT:
- *   Script tự dừng trước 6 phút, lưu checkpoint, tạo trigger chạy tiếp sau 60s.
- *   Bạn không cần làm gì — theo dõi trên UI hoặc tab Executions.
+ *   Script tự dừng trước 6 phút, lưu checkpoint.
+ *   Nếu tab web app còn mở, UI sẽ gọi chạy tiếp sau vài giây.
  *
- *  HỦY GIỮA CHỪNG:
- *   Web App: bấm nút Hủy.  |  CLI: chạy cancelRemoveAccess().
+ *  NGƯNG GIỮA CHỪNG:
+ *   Web App: bấm nút Ngưng.  |  CLI: chạy pauseRemoveAccess().
  * ============================================================================
  */
 
@@ -35,15 +35,28 @@ var CLI_FOLDER_ID = 'DAN_ID_FOLDER_VAO_DAY';    // ID folder gốc
 var CLI_DRY_RUN   = true;  // true = chỉ quét. false = quét xong thì gỡ thật.
 // ==============================================================================
 
-var MAX_RUNTIME_MS = 5 * 60 * 1000;  // dừng sau 5 phút (buffer trước giới hạn 6')
+// ========================= DEBUG CONFIG =======================================
+// Bật DEBUG_MODE = true để timeout sớm (~1 phút) → dễ test checkpoint & resume
+// Nhớ tắt lại (false) trước khi dùng thật.
+var DEBUG_MODE        = false;           // true = timeout sớm để debug checkpoint/resume
+var DEBUG_TIMEOUT_MS  = 1 * 60 * 1000; // timeout khi debug: 1 phút
+// ==============================================================================
+
+var MAX_RUNTIME_MS = DEBUG_MODE
+  ? DEBUG_TIMEOUT_MS           // debug: 1 phút
+  : 5 * 60 * 1000;             // production: 5 phút (buffer trước giới hạn 6')
 var PROPS_KEY      = 'REMOVE_ACCESS_STATE';
 var STATE_FILE_ID_KEY = 'REMOVE_ACCESS_STATE_FILE_ID';
 var ACTIVE_JOB_ID_KEY = 'REMOVE_ACCESS_ACTIVE_JOB_ID';
+var PAUSED_JOB_ID_KEY = 'REMOVE_ACCESS_PAUSED_JOB_ID';
+var RESET_JOB_ID_KEY = 'REMOVE_ACCESS_RESET_JOB_ID';
 var CONTINUE_FUNC  = 'continueRemoveAccess';
-var SAVE_EVERY     = 5;   // lưu state vào PropertiesService mỗi N mục (để UI cập nhật)
-var SAVE_EVERY_MS  = 1000; // hoặc lưu tối đa mỗi N ms để log gần realtime hơn
+var SAVE_EVERY     = 25;   // lưu state vào PropertiesService mỗi N mục (để UI cập nhật)
+var SAVE_EVERY_MS  = 3000; // hoặc lưu tối đa mỗi N ms để log gần realtime hơn
 var MAX_LOG_LINES  = 200; // giữ tối đa N dòng log gần nhất trong state
 var USE_ADVANCED_DRIVE_API = true; // cần bật Services > Drive API trong Apps Script
+var BATCH_CONFIRM_REMOVAL = false; // false = quét liên tục; dùng nút Ngưng để checkpoint và xác nhận khi muốn
+var DRIVE_LIST_PAGE_SIZE = 1000; // số item tối đa mỗi lần gọi Drive.Files.list
 
 
 // ==============================================================================
@@ -60,7 +73,7 @@ function doGet() {
 /**
  * UI gọi để bắt đầu job.
  * Hàm này validate input, lưu state ban đầu và trả về ngay.
- * UI sẽ gọi continueRemoveAccess() để bắt đầu xử lý; trigger chỉ dùng khi cần chạy tiếp.
+ * UI sẽ gọi continueRemoveAccess() để bắt đầu xử lý và resume sau checkpoint.
  */
 function startJob(email, folderId) {
   email    = (email    || '').trim().toLowerCase();
@@ -76,9 +89,26 @@ function startJob(email, folderId) {
     throw new Error('Không tìm thấy folder hoặc bạn không có quyền truy cập. Kiểm tra lại Folder ID.');
   }
 
+  var existingState = _loadState();
+  if (_canResumeExistingJob(existingState, email, folderId)) {
+    existingState.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL;
+    existingState.updatedAt = new Date().toISOString();
+    existingState.waitingForResume = existingState.status === 'awaiting_confirm'
+      ? false
+      : !!existingState.waitingForResume;
+    _getUserScopedProperties().setProperty(ACTIVE_JOB_ID_KEY, existingState.jobId);
+    _log(existingState, '▶ Tìm thấy checkpoint cùng Email + Folder ID. Tiếp tục từ lần chạy trước...');
+    _saveState(existingState);
+    return { ok: true, jobId: existingState.jobId, resumed: true };
+  }
+
   _deleteTrigger();
+  _deleteCheckpoint();
+  _getUserScopedProperties().deleteProperty(RESET_JOB_ID_KEY);
   var state = _buildInitialState(email, folderId);
+  state.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL;
   _getUserScopedProperties().setProperty(ACTIVE_JOB_ID_KEY, state.jobId);
+  _logDebugRuntime(state);
   _log(state, '▶ Dùng Drive API để đọc quyền trực tiếp. Nếu lỗi, hãy bật Services (+) > Drive API.');
   _saveState(state);
 
@@ -91,6 +121,9 @@ function getProgress() {
   if (!state) {
     return { status: 'idle', stats: { scanned: 0, found: 0, removed: 0, failed: 0 }, logs: [], pass: 1 };
   }
+  var isPausedAfterCheckpoint = !!state.waitingForResume ||
+    ((state.status === 'scanning' || state.status === 'removing') && (state.pass || 1) > 1);
+
   return {
     status:      state.status,
     phase:       state.phase,
@@ -100,7 +133,11 @@ function getProgress() {
     pass:        state.pass  || 1,
     updatedAt:   state.updatedAt || '',
     matchCount:  state.matches ? state.matches.length : 0,
-    removeIndex: state.removeIndex || 0
+    removeIndex: state.removeIndex || 0,
+    pendingRemove: state.matches ? state.matches.length - (state.removeIndex || 0) : 0,
+    batchConfirmRemoval: !!state.batchConfirmRemoval,
+    resumePhase: state.resumePhase || '',
+    waitingForResume: isPausedAfterCheckpoint
   };
 }
 
@@ -115,26 +152,72 @@ function confirmRemoval() {
   state.phase = 'remove';
   state.status = 'removing';
   state.removeIndex = state.removeIndex || 0;
-  state.stats.removed = 0;
-  state.stats.failed = 0;
+  state.stats.removed = state.stats.removed || 0;
+  state.stats.failed = state.stats.failed || 0;
   state.updatedAt = new Date().toISOString();
-  _log(state, '▶ Đã xác nhận. Bắt đầu gỡ quyền trên ' + state.matches.length + ' mục đã tìm thấy...');
+  var confirmScope = state.batchConfirmRemoval ? ' trong batch này' : '';
+  _log(state, '▶ Đã xác nhận. Bắt đầu gỡ quyền trên ' + ((state.matches || []).length - (state.removeIndex || 0)) + ' mục' + confirmScope + '...');
   _saveState(state);
   return { ok: true };
 }
 
-/** UI gọi để hủy job giữa chừng. */
-function cancelJob(jobId) {
+/** UI gọi để tiếp tục quét mà chưa gỡ các mục đã tìm thấy. */
+function continueScanOnly() {
+  var state = _loadState();
+  if (!state) throw new Error('Không có checkpoint để tiếp tục.');
+  if (state.status === 'pause_requested') {
+    _log(state, '⏸ Đang chờ checkpoint hoàn tất trước khi tiếp tục quét.');
+    _saveState(state);
+    return { ok: true, jobId: state.jobId, pauseRequested: true };
+  }
+  if (state.status === 'scanning' || state.status === 'removing') {
+    return { ok: true, jobId: state.jobId, alreadyRunning: true };
+  }
+  if (state.status === 'done' || state.status === 'error') {
+    return { ok: false, jobId: state.jobId, notReady: true, status: state.status };
+  }
+  if (state.status !== 'paused' && state.status !== 'awaiting_confirm') {
+    return { ok: false, jobId: state.jobId, notReady: true, status: state.status };
+  }
+
+  state.phase = state.phase || 'scan';
+  state.status = state.phase === 'remove' ? 'removing' : 'scanning';
+  state.waitingForResume = false;
+  state.updatedAt = new Date().toISOString();
+  _getUserScopedProperties().setProperty(ACTIVE_JOB_ID_KEY, state.jobId);
+  _log(state, '▶ Tiếp tục quét từ checkpoint. Các mục đã tìm thấy vẫn được giữ để xác nhận sau.');
+  _saveState(state);
+  return { ok: true, jobId: state.jobId };
+}
+
+/** UI gọi để ngưng job tại checkpoint, không xóa state để có thể tiếp tục sau. */
+function pauseJob(jobId) {
   _deleteTrigger();
   var state = _loadState();
   if (state) {
     if (jobId && state.jobId && jobId !== state.jobId) return { ok: true, stale: true };
-    _getUserScopedProperties().setProperty(ACTIVE_JOB_ID_KEY, state.jobId);
-    state.status    = 'cancelled';
-    state.updatedAt = new Date().toISOString();
-    _log(state, '🛑 Đã hủy bởi người dùng.');
-    _saveState(state);
+    _getUserScopedProperties().setProperty(PAUSED_JOB_ID_KEY, state.jobId);
+    // Khi worker đang chạy (scanning/removing), chỉ set signal PAUSED_JOB_ID_KEY và để
+    // worker tự lưu checkpoint qua _finalizePauseCheckpoint — tránh race condition ghi đè
+    // trạng thái awaiting_confirm mà worker vừa lưu.
+    if (state.status !== 'scanning' && state.status !== 'removing') {
+      state.waitingForResume = false;
+      state.updatedAt = new Date().toISOString();
+      _log(state, '⏸ Đã yêu cầu ngưng. Script sẽ lưu checkpoint ở điểm an toàn gần nhất...');
+      _saveState(state);
+    }
   }
+  return { ok: true };
+}
+
+/** UI gọi để xóa sạch checkpoint/state hiện tại của user. */
+function clearCheckpoint() {
+  _deleteTrigger();
+  var state = _loadState();
+  if (state && state.jobId) {
+    _getUserScopedProperties().setProperty(RESET_JOB_ID_KEY, state.jobId);
+  }
+  _deleteCheckpoint();
   return { ok: true };
 }
 
@@ -149,10 +232,13 @@ function removeAccess() {
   var state = _buildInitialState(
     CLI_EMAIL.trim().toLowerCase(), CLI_FOLDER_ID
   );
+  state.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL && !CLI_DRY_RUN;
   Logger.log('===== QUÉT QUYỀN TRỰC TIẾP =====');
   Logger.log('Email cần gỡ : %s', state.email);
   Logger.log('Folder gốc   : %s [%s]', DriveApp.getFolderById(CLI_FOLDER_ID).getName(), CLI_FOLDER_ID);
   Logger.log('---------------------------------------------');
+  _logDebugRuntime(state);
+  if (DEBUG_MODE) Logger.log('DEBUG TIMEOUT đang bật: script sẽ checkpoint sau khoảng %s giây.', DEBUG_TIMEOUT_MS / 1000);
   _run(state, /*cliMode=*/true);
   if (!CLI_DRY_RUN && state.status === 'awaiting_confirm') {
     state.phase = 'remove';
@@ -162,27 +248,42 @@ function removeAccess() {
   }
 }
 
-function cancelRemoveAccess() {
-  _deleteTrigger();
-  _deleteCheckpoint();
-  Logger.log('🛑 Đã hủy. Trigger và checkpoint đã được xóa.');
+function pauseRemoveAccess() {
+  var state = _loadState();
+  if (state && state.jobId) {
+    _getUserScopedProperties().setProperty(PAUSED_JOB_ID_KEY, state.jobId);
+    Logger.log('⏸ Đã yêu cầu ngưng. Chạy continueRemoveAccess() để lưu checkpoint ở điểm an toàn gần nhất.');
+    return;
+  }
+  Logger.log('Không có checkpoint/job đang chạy để ngưng.');
 }
 
 
 // ==============================================================================
-//  TRIGGER HANDLER — Được gọi bởi trigger (cả lần đầu lẫn các lần tiếp theo)
+//  RESUME HANDLER — Được UI gọi để chạy lần đầu và tiếp tục sau checkpoint
 // ==============================================================================
 
 function continueRemoveAccess(jobId) {
   var lock = LockService.getUserLock();
-  if (!lock.tryLock(1000)) return;
+  if (!lock.tryLock(1000)) {
+    return { ok: false, busy: true };
+  }
 
   var state = null;
   try {
     state = _loadState();
     if (!state) { _deleteTrigger(); return; }
     if (jobId && state.jobId && jobId !== state.jobId) return;
-    if (state.status === 'cancelled') { _deleteTrigger(); return; }
+    if (state.status === 'pause_requested') {
+      _deleteTrigger();
+      _finalizePauseCheckpoint(state, /*cliMode=*/false);
+      return { ok: true, pauseRequested: true };
+    }
+    if (state.status === 'paused') {
+      state.status = state.phase === 'remove' ? 'removing' : 'scanning';
+    }
+    if (state.status === 'awaiting_confirm') { _deleteTrigger(); return; }
+    state.waitingForResume = false;
 
     if (state.pass > 1) {
       if (state.phase === 'remove') {
@@ -193,6 +294,7 @@ function continueRemoveAccess(jobId) {
     }
 
     _run(state, /*cliMode=*/false);
+    return { ok: true };
   } catch (e) {
     _deleteTrigger();
     if (state) {
@@ -220,12 +322,16 @@ function _buildInitialState(email, folderId) {
     rootId:    folderId,
     queue:     [folderId],
     visited:   {},
+    scannedIds: {},
     matches:   [],
     removeIndex: 0,
+    resumePhase: '',
+    batchConfirmRemoval: BATCH_CONFIRM_REMOVAL,
     stats:     { scanned: 0, found: 0, removed: 0, failed: 0 },
     pass:      1,
     status:    'scanning',
     logs:      [],
+    waitingForResume: false,
     startedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -250,20 +356,12 @@ function _runScan(state, cliMode) {
   var lastSaveTime    = startTime;
 
   while (state.queue.length > 0) {
+    if (_checkpointIfPaused(state, cliMode)) return;
+    if (_isStaleJob(state)) return;
 
-    // ── Sắp hết giờ → checkpoint + trigger tiếp ──────────────────────────────
+    // ── Sắp hết giờ → checkpoint để UI resume tiếp ───────────────────────────
     if (Date.now() - startTime > MAX_RUNTIME_MS) {
-      state.pass++;
-      state.updatedAt = new Date().toISOString();
-      _log(state, '⏸ Sắp timeout — đã lưu checkpoint. Trigger chạy tiếp sau 60 giây...');
-      _log(state, '   Queue còn: ' + state.queue.length + ' folder | Đã quét: ' + state.stats.scanned + ' | Tìm thấy: ' + state.stats.found);
-      _saveState(state);
-      _deleteTrigger();
-      ScriptApp.newTrigger(CONTINUE_FUNC).timeBased().after(60 * 1000).create();
-      if (cliMode) {
-        Logger.log('⏸ Sắp timeout — đã lưu checkpoint. Trigger chạy tiếp sau 60 giây.');
-        Logger.log('   Queue còn: %s folder', state.queue.length);
-      }
+      _checkpointScan(state, null, cliMode);
       return;
     }
 
@@ -272,9 +370,9 @@ function _runScan(state, cliMode) {
     if (state.visited[folderId]) continue;
     state.visited[folderId] = true;
 
-    var folder;
+    var folderMeta;
     try {
-      folder = DriveApp.getFolderById(folderId);
+      folderMeta = _getDriveFileMeta(folderId);
     } catch (e) {
       var errMsg = '✗ Không mở được folder id=' + folderId + ': ' + e.message;
       _log(state, errMsg);
@@ -287,12 +385,16 @@ function _runScan(state, cliMode) {
       continue;
     }
 
-    var scanMsg = '▶ Đang quét folder: ' + folder.getName();
+    var scanMsg = '▶ Đang quét folder: ' + _getDriveFileName(folderMeta);
     _log(state, scanMsg);
     if (cliMode) Logger.log(scanMsg);
+    if (!cliMode) {
+      state.updatedAt = new Date().toISOString();
+      _saveState(state);
+    }
 
     // ── Xử lý bản thân folder này ────────────────────────────────────────────
-    _scanItem(folder, true, state, cliMode);
+    _scanDriveFileMeta(folderMeta, true, state, cliMode, lastSaveTime);
     itemsSinceLastSave++;
     if (!cliMode && _shouldSave(itemsSinceLastSave, lastSaveTime)) {
       state.updatedAt = new Date().toISOString();
@@ -301,25 +403,43 @@ function _runScan(state, cliMode) {
       lastSaveTime = Date.now();
     }
 
-    // ── Thêm folder con vào queue (BFS) ──────────────────────────────────────
-    var subs = folder.getFolders();
-    while (subs.hasNext()) {
-      var sub = subs.next();
-      if (!state.visited[sub.getId()]) state.queue.push(sub.getId());
-    }
-
-    // ── Xử lý file trong folder ───────────────────────────────────────────────
-    var files = folder.getFiles();
-    while (files.hasNext()) {
-      _scanItem(files.next(), false, state, cliMode);
-      itemsSinceLastSave++;
-      if (!cliMode && _shouldSave(itemsSinceLastSave, lastSaveTime)) {
-        state.updatedAt = new Date().toISOString();
-        _saveState(state);
-        itemsSinceLastSave = 0;
-        lastSaveTime = Date.now();
+    // ── Thêm folder con + xử lý file trong folder bằng Drive API ─────────────
+    var pageToken = null;
+    do {
+      if (_checkpointIfPaused(state, cliMode)) return;
+      if (_isStaleJob(state)) return;
+      if (Date.now() - startTime > MAX_RUNTIME_MS) {
+        _checkpointScan(state, folderId, cliMode);
+        return;
       }
-    }
+
+      var childPage = _listDriveChildren(folderId, pageToken);
+      var children = childPage.items || childPage.files || [];
+      for (var c = 0; c < children.length; c++) {
+        if (_checkpointIfPaused(state, cliMode)) return;
+        if (_isStaleJob(state)) return;
+        if (Date.now() - startTime > MAX_RUNTIME_MS) {
+          _checkpointScan(state, folderId, cliMode);
+          return;
+        }
+
+        var child = children[c];
+        var isChildFolder = _isDriveFolder(child);
+        if (isChildFolder) {
+          if (!state.visited[child.id]) state.queue.push(child.id);
+        } else {
+          _scanDriveFileMeta(child, false, state, cliMode, lastSaveTime);
+          itemsSinceLastSave++;
+          if (!cliMode && _shouldSave(itemsSinceLastSave, lastSaveTime)) {
+            state.updatedAt = new Date().toISOString();
+            _saveState(state);
+            itemsSinceLastSave = 0;
+            lastSaveTime = Date.now();
+          }
+        }
+      }
+      pageToken = childPage.nextPageToken || null;
+    } while (pageToken);
 
     // ── Lưu định kỳ để UI cập nhật tiến độ ───────────────────────────────────
     if (!cliMode && itemsSinceLastSave >= SAVE_EVERY) {
@@ -332,16 +452,25 @@ function _runScan(state, cliMode) {
 
   // ── Hoàn tất ─────────────────────────────────────────────────────────────────
   _deleteTrigger();
-  state.status    = 'awaiting_confirm';
   state.updatedAt = new Date().toISOString();
 
   _log(state, '---------------------------------------------');
   _log(state, '✅ QUÉT XONG (sau ' + state.pass + ' lần chạy)');
   _log(state, 'Đã quét       : ' + state.stats.scanned + ' mục');
   _log(state, 'Tìm thấy      : ' + state.stats.found + ' mục có quyền trực tiếp');
+  if (state.batchConfirmRemoval && state.removeIndex < state.matches.length) {
+    state.status = 'awaiting_confirm';
+    state.resumePhase = 'done';
+    _log(state, '▶ Quét xong. Tìm thấy ' + (state.matches.length - state.removeIndex) + ' mục còn lại, chờ bạn xác nhận gỡ...');
+    _saveState(state);
+    return;
+  }
+  state.status = 'awaiting_confirm';
+  state.resumePhase = 'done';
   if (state.stats.found === 0) {
     _log(state, 'Không tìm thấy quyền trực tiếp nào của email này trong cây folder.');
     state.status = 'done';
+    state.resumePhase = '';
   } else {
     _log(state, 'Chờ xác nhận để gỡ quyền. Danh sách đã được lưu, không cần quét lại.');
   }
@@ -358,10 +487,19 @@ function _runScan(state, cliMode) {
 }
 
 /** Kiểm tra 1 item; nếu email có quyền direct thì thêm vào danh sách chờ xác nhận. */
-function _scanItem(item, isFolder, state, cliMode) {
-  state.stats.scanned++;
+function _scanItem(item, isFolder, state, cliMode, lastSaveTime) {
+  if (!state.scannedIds) state.scannedIds = {};
+  var itemId = item.getId();
+  if (state.scannedIds[itemId]) return;
 
-  var permissions = _findDirectPermissions(item.getId(), state.email);
+  state.stats.scanned++;
+  if (!cliMode && Date.now() - lastSaveTime >= SAVE_EVERY_MS) {
+    state.updatedAt = new Date().toISOString();
+    _saveState(state);
+  }
+
+  var permissions = _findDirectPermissions(itemId, state.email);
+  state.scannedIds[itemId] = true;
   if (permissions.length === 0) return;
 
   var label = (isFolder ? '[Folder] ' : '[File]   ') + item.getName();
@@ -371,7 +509,7 @@ function _scanItem(item, isFolder, state, cliMode) {
   }
 
   state.matches.push({
-    id: item.getId(),
+    id: itemId,
     name: item.getName(),
     type: isFolder ? 'folder' : 'file',
     permissions: permissions
@@ -379,8 +517,106 @@ function _scanItem(item, isFolder, state, cliMode) {
   state.stats.found = state.matches.length;
 
   var foundMsg = '• TÌM THẤY → ' + label + ' (' + roles.join(', ') + ')';
+  if (state.batchConfirmRemoval) foundMsg += ' — chờ xác nhận gỡ batch này';
   _log(state, foundMsg);
   if (cliMode) Logger.log(foundMsg);
+}
+
+function _scanDriveFileMeta(file, isFolder, state, cliMode, lastSaveTime) {
+  if (!state.scannedIds) state.scannedIds = {};
+  var itemId = file.id;
+  if (state.scannedIds[itemId]) return;
+
+  state.stats.scanned++;
+  if (!cliMode && Date.now() - lastSaveTime >= SAVE_EVERY_MS) {
+    state.updatedAt = new Date().toISOString();
+    _saveState(state);
+  }
+
+  var permissions = _findDirectPermissions(itemId, state.email);
+  state.scannedIds[itemId] = true;
+  if (permissions.length === 0) return;
+
+  var itemName = _getDriveFileName(file);
+  var label = (isFolder ? '[Folder] ' : '[File]   ') + itemName;
+  var roles = [];
+  for (var i = 0; i < permissions.length; i++) {
+    roles.push(permissions[i].role);
+  }
+
+  state.matches.push({
+    id: itemId,
+    name: itemName,
+    type: isFolder ? 'folder' : 'file',
+    permissions: permissions
+  });
+  state.stats.found = state.matches.length;
+
+  var foundMsg = '• TÌM THẤY → ' + label + ' (' + roles.join(', ') + ')';
+  if (state.batchConfirmRemoval) foundMsg += ' — chờ xác nhận gỡ batch này';
+  _log(state, foundMsg);
+  if (cliMode) Logger.log(foundMsg);
+}
+
+function _getDriveFileMeta(fileId) {
+  return Drive.Files.get(fileId, {
+    supportsAllDrives: true,
+    fields: 'id,title,mimeType'
+  });
+}
+
+function _listDriveChildren(folderId, pageToken) {
+  var query = "'" + _escapeDriveQueryValue(folderId) + "' in parents and trashed = false";
+  return Drive.Files.list({
+    q: query,
+    maxResults: DRIVE_LIST_PAGE_SIZE,
+    pageSize: DRIVE_LIST_PAGE_SIZE,
+    pageToken: pageToken || undefined,
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+    fields: 'nextPageToken,items(id,title,mimeType)'
+  });
+}
+
+function _isDriveFolder(file) {
+  return file && file.mimeType === 'application/vnd.google-apps.folder';
+}
+
+function _getDriveFileName(file) {
+  return file.title || file.name || file.id;
+}
+
+function _escapeDriveQueryValue(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function _checkpointScan(state, currentFolderId, cliMode) {
+  state.pass++;
+
+  if (currentFolderId) {
+    state.visited[currentFolderId] = false;
+    state.queue.unshift(currentFolderId);
+  }
+
+  var pendingRemove = (state.matches || []).length - (state.removeIndex || 0);
+  if (state.batchConfirmRemoval && pendingRemove > 0) {
+    state.waitingForResume = false;
+    state.status = 'awaiting_confirm';
+    state.resumePhase = 'scan';
+    _log(state, '⏸ Sắp timeout — đã lưu checkpoint. Tìm thấy ' + pendingRemove + ' mục trong batch này, chờ bạn xác nhận gỡ rồi sẽ quét tiếp...');
+  } else {
+    state.waitingForResume = true;
+    _log(state, '⏸ Sắp timeout — đã lưu checkpoint. Sẽ tiếp tục quét sau vài giây...');
+  }
+
+  state.updatedAt = new Date().toISOString();
+  _log(state, '   Queue còn: ' + state.queue.length + ' folder | Đã quét: ' + state.stats.scanned + ' | Tìm thấy: ' + state.stats.found);
+  _saveState(state);
+
+  if (cliMode) {
+    Logger.log('⏸ Sắp timeout — đã lưu checkpoint.');
+    Logger.log('   Queue còn: %s folder', state.queue.length);
+  }
 }
 
 function _runRemove(state, cliMode) {
@@ -390,14 +626,16 @@ function _runRemove(state, cliMode) {
   var matches = state.matches || [];
 
   while (state.removeIndex < matches.length) {
+    if (_checkpointIfPaused(state, cliMode)) return;
+    if (_isStaleJob(state)) return;
+
     if (Date.now() - startTime > MAX_RUNTIME_MS) {
       state.pass++;
+      state.waitingForResume = true;
       state.updatedAt = new Date().toISOString();
-      _log(state, '⏸ Sắp timeout — đã lưu checkpoint. Trigger gỡ tiếp sau 60 giây...');
+      _log(state, '⏸ Sắp timeout — đã lưu checkpoint. Sẽ tiếp tục gỡ sau vài giây...');
       _log(state, '   Còn: ' + (matches.length - state.removeIndex) + ' mục | Đã gỡ: ' + state.stats.removed);
       _saveState(state);
-      _deleteTrigger();
-      ScriptApp.newTrigger(CONTINUE_FUNC).timeBased().after(60 * 1000).create();
       return;
     }
 
@@ -414,6 +652,19 @@ function _runRemove(state, cliMode) {
   }
 
   _deleteTrigger();
+  if (state.resumePhase === 'scan' && state.queue && state.queue.length > 0) {
+    state.phase = 'scan';
+    state.status = 'paused';
+    state.resumePhase = 'scan';
+    state.waitingForResume = false;
+    state.updatedAt = new Date().toISOString();
+    _log(state, '▶ Đã gỡ xong các mục đã xác nhận. Còn ' + state.queue.length + ' folder trong queue.');
+    _log(state, '⏸ Đã lưu checkpoint. Bấm Tiếp tục để quét tiếp.');
+    _saveState(state);
+    return;
+  }
+
+  state.resumePhase = '';
   state.status = 'done';
   state.updatedAt = new Date().toISOString();
   _log(state, '---------------------------------------------');
@@ -486,7 +737,7 @@ function _hasInheritedPermissionDetail(details) {
 
 
 // ==============================================================================
-//  HELPERS — Log, Checkpoint, Trigger
+//  HELPERS — Log, Checkpoint, Cleanup
 // ==============================================================================
 
 /** Thêm dòng vào state.logs, giữ tối đa MAX_LOG_LINES dòng gần nhất. */
@@ -497,12 +748,22 @@ function _log(state, msg) {
 }
 
 function _saveState(state) {
-  var json = JSON.stringify(state);
+  if (!state || !state.jobId) return;
   var props = _getUserScopedProperties();
+
+  if (props.getProperty(RESET_JOB_ID_KEY) === state.jobId) return;
+
   var activeJobId = props.getProperty(ACTIVE_JOB_ID_KEY);
   if (activeJobId && state.jobId && activeJobId !== state.jobId) return;
   if (!activeJobId && state.jobId) props.setProperty(ACTIVE_JOB_ID_KEY, state.jobId);
 
+  if (props.getProperty(PAUSED_JOB_ID_KEY) === state.jobId &&
+      (state.status === 'scanning' || state.status === 'removing')) {
+    state.status = 'pause_requested';
+    state.waitingForResume = false;
+  }
+
+  var json = JSON.stringify(state);
   var fileId = props.getProperty(STATE_FILE_ID_KEY);
 
   if (fileId) {
@@ -540,6 +801,69 @@ function _shouldSave(itemsSinceLastSave, lastSaveTime) {
   return itemsSinceLastSave >= SAVE_EVERY || Date.now() - lastSaveTime >= SAVE_EVERY_MS;
 }
 
+function _checkpointIfPaused(state, cliMode) {
+  if (!state || !state.jobId) return false;
+  var props = _getUserScopedProperties();
+  if (props.getProperty(PAUSED_JOB_ID_KEY) !== state.jobId) return false;
+
+  _finalizePauseCheckpoint(state, cliMode);
+  return true;
+}
+
+function _finalizePauseCheckpoint(state, cliMode) {
+  var props = _getUserScopedProperties();
+  props.deleteProperty(PAUSED_JOB_ID_KEY);
+  state.waitingForResume = false;
+  state.updatedAt = new Date().toISOString();
+
+  var pendingRemove = (state.matches || []).length - (state.removeIndex || 0);
+  if (pendingRemove > 0) {
+    state.status = 'awaiting_confirm';
+    state.resumePhase = state.phase === 'remove' ? '' : 'scan';
+    _log(state, '⏸ Đã ngưng tại checkpoint. Có ' + pendingRemove + ' mục đang chờ xác nhận gỡ.');
+  } else {
+    state.status = 'paused';
+    _log(state, '⏸ Đã ngưng tại checkpoint. Chưa có mục cần gỡ trong batch hiện tại.');
+  }
+
+  _saveState(state);
+  if (cliMode) Logger.log('⏸ Đã ngưng tại checkpoint.');
+}
+
+function _isStaleJob(state) {
+  if (!state || !state.jobId) return false;
+  var props = _getUserScopedProperties();
+  if (props.getProperty(RESET_JOB_ID_KEY) === state.jobId) {
+    state.waitingForResume = false;
+    _deleteTrigger();
+    return true;
+  }
+  var activeJobId = props.getProperty(ACTIVE_JOB_ID_KEY);
+  if (activeJobId && activeJobId !== state.jobId) {
+    state.waitingForResume = false;
+    _deleteTrigger();
+    return true;
+  }
+  return false;
+}
+
+function _canResumeExistingJob(state, email, folderId) {
+  if (!state || !state.jobId) return false;
+  if (state.email !== email || state.rootId !== folderId) return false;
+  if (state.status === 'done' || state.status === 'error') return false;
+  return state.status === 'scanning' ||
+    state.status === 'removing' ||
+    state.status === 'pause_requested' ||
+    state.status === 'awaiting_confirm' ||
+    state.status === 'paused';
+}
+
+function _logDebugRuntime(state) {
+  if (DEBUG_MODE) {
+    _log(state, '⚙ DEBUG TIMEOUT đang bật: checkpoint sau khoảng ' + (DEBUG_TIMEOUT_MS / 1000) + ' giây.');
+  }
+}
+
 function _deleteCheckpoint() {
   var props = _getUserScopedProperties();
   var fileId = props.getProperty(STATE_FILE_ID_KEY);
@@ -551,6 +875,7 @@ function _deleteCheckpoint() {
   props.deleteProperty(PROPS_KEY);
   props.deleteProperty(STATE_FILE_ID_KEY);
   props.deleteProperty(ACTIVE_JOB_ID_KEY);
+  props.deleteProperty(PAUSED_JOB_ID_KEY);
 }
 
 function _getUserScopedProperties() {
