@@ -1,12 +1,13 @@
 # Drive Cleanup Tool
 
-Gỡ quyền truy cập trực tiếp của một email khỏi một folder Google Drive và toàn bộ folder con/file bên trong.
+Gỡ quyền truy cập trực tiếp của một hoặc nhiều email khỏi một folder Google Drive và toàn bộ folder con/file bên trong.
 
 Tool chạy bằng Google Apps Script, dùng được cho Gmail cá nhân. Khi share cho người khác, có thể cấu hình để app chạy bằng quyền Drive của chính người đang mở app.
 
 ## Tính năng
 
 - Quét toàn bộ cây folder theo đệ quy.
+- Hỗ trợ nhập nhiều email trong một lần chạy; tool vẫn quét cây folder một lần rồi lọc nhiều email trên cùng dữ liệu quyền.
 - Hiển thị log/progress gần realtime.
 - Quét liên tục bằng Drive API (`Drive.Files.list`) để giảm thời gian duyệt cây folder lớn.
 - Không gỡ quyền cho tới khi người dùng bấm `Xác nhận gỡ quyền`.
@@ -55,7 +56,7 @@ Nếu chỉ dùng một mình, có thể để `Who has access: Only myself`.
 ## Cách Dùng Web App
 
 1. Mở URL Web App.
-2. Nhập email cần gỡ quyền.
+2. Nhập email cần gỡ quyền. Có thể nhập nhiều email, ngăn cách bằng dấu phẩy, dấu chấm phẩy, khoảng trắng hoặc xuống dòng.
 3. Nhập Folder ID gốc.
 4. Bấm `Quét quyền`.
 5. Trong lúc quét, có thể bấm `Ngưng` để lưu checkpoint và xem các mục đã tìm thấy.
@@ -104,7 +105,7 @@ Folder ID là:
 Trong `RemoveDriveAccess.gs`, sửa:
 
 ```js
-var CLI_EMAIL     = 'user@example.com';
+var CLI_EMAIL     = 'user@example.com, other@example.com';
 var CLI_FOLDER_ID = 'FOLDER_ID';
 var CLI_DRY_RUN   = true;
 ```

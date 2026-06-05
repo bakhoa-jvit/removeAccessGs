@@ -144,7 +144,8 @@
     }
 
     input[type="text"],
-    input[type="email"] {
+    input[type="email"],
+    textarea {
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -155,16 +156,20 @@
       transition: border-color 0.15s, box-shadow 0.15s;
       outline: none;
       width: 100%;
+      resize: vertical;
     }
 
-    input:focus {
+    input:focus,
+    textarea:focus {
       border-color: var(--primary);
       box-shadow: 0 0 0 3px var(--primary-glow);
     }
 
-    input::placeholder { color: var(--text-3); }
+    input::placeholder,
+    textarea::placeholder { color: var(--text-3); }
 
-    input:disabled {
+    input:disabled,
+    textarea:disabled {
       opacity: 0.5;
       cursor: not-allowed;
     }
@@ -589,7 +594,7 @@
 
         <div class="field">
           <label for="email">Email cần gỡ quyền</label>
-          <input type="email" id="email" placeholder="user@gmail.com">
+          <textarea id="email" rows="3" placeholder="user1@gmail.com, user2@gmail.com"></textarea>
         </div>
 
         <div class="field">
@@ -613,6 +618,8 @@
         <div class="workflow-note">
           <strong>Quét liên tục</strong>
           <small>Trong lúc quét, hệ thống sẽ tạo các checkpoint. Có thể bấm Ngưng để tạm dừng và Xác nhận gỡ quyền nếu đã tìm thấy dữ liệu.</small>
+          <small>Nhiều email có thể cách nhau bằng dấu phẩy hoặc xuống dòng.</small>
+          <small>Cùng tập email + Folder ID sẽ dùng chung checkpoint, không phụ thuộc thứ tự nhập.</small>
         </div>
       </div>
 
@@ -716,6 +723,7 @@
     // ── State ──────────────────────────────────────────────────────────────────
     var pollTimer   = null;
     var lastLogLen  = 0;
+    var lastLogCursor = 0;
     var isRunning   = false;
     var autoScroll  = true;
     var lastProgressUpdatedAt = '';
@@ -770,7 +778,7 @@
       }
 
       updateStats(p.stats, p.status, p.phase);
-      appendNewLogs(p.logs || []);
+      appendNewLogs(p.logs || [], p.logOffset, p.logSeq);
       scheduleResumeIfNeeded(p);
 
       var passNote = (p.pass > 1) ? ' · lần ' + p.pass : '';
@@ -841,11 +849,14 @@
     function handleStart() {
       var email    = document.getElementById('email').value.trim();
       var folderId = document.getElementById('folderId').value.trim();
+      var emails   = parseEmailList(email);
 
       showError('');
 
-      if (!email)    { showError('⚠ Vui lòng nhập email cần gỡ quyền.'); return; }
-      if (!email.includes('@')) { showError('⚠ Email không hợp lệ.'); return; }
+      if (emails.length === 0) { showError('⚠ Vui lòng nhập email cần gỡ quyền.'); return; }
+      for (var i = 0; i < emails.length; i++) {
+        if (!emails[i].includes('@')) { showError('⚠ Email không hợp lệ: ' + emails[i]); return; }
+      }
       if (!folderId) { showError('⚠ Vui lòng nhập Folder ID.'); return; }
 
       // Reset UI
@@ -863,7 +874,7 @@
       setConfirmReady(false);
 
       addLocalLog('▶ Chế độ: QUÉT LIÊN TỤC — bấm Ngưng để checkpoint/xác nhận khi muốn', 'system');
-      addLocalLog('Email   : ' + email,    'system');
+      addLocalLog('Email   : ' + emails.join(', '), 'system');
       addLocalLog('Folder  : ' + folderId, 'system');
       addLocalLog('Đang kết nối Google Drive...', 'system');
 
@@ -883,7 +894,20 @@
           showError('Lỗi: ' + (err.message || JSON.stringify(err)));
           addLocalLog('✗ ' + (err.message || err), 'err');
         })
-        .startJob(email, folderId);
+        .startJob(emails.join(','), folderId);
+    }
+
+    function parseEmailList(value) {
+      var parts = String(value || '').split(/[\s,;]+/);
+      var emails = [];
+      var seen = {};
+      parts.forEach(function(part) {
+        var email = part.trim().toLowerCase();
+        if (!email || seen[email]) return;
+        seen[email] = true;
+        emails.push(email);
+      });
+      return emails;
     }
 
     function handleConfirm() {
@@ -1165,10 +1189,23 @@
 
     // ── Log ────────────────────────────────────────────────────────────────────
 
-    function appendNewLogs(lines) {
-      if (!lines || lines.length === 0) return;
-      var newLines = lines.slice(lastLogLen);
-      lastLogLen   = lines.length;
+    function appendNewLogs(lines, offset, seq) {
+      if (!lines || !lines.length) return;
+      offset = Number(offset || 0);
+      seq = Number(seq || offset + lines.length);
+      if (lastLogCursor < offset) {
+        addLocalLog('… Log cũ đã được rút gọn; tiếp tục hiển thị từ checkpoint mới nhất.', 'warn');
+        lastLogCursor = offset;
+      }
+
+      var start = Math.max(0, lastLogCursor - offset);
+      var newLines = lines.slice(start);
+      if (!newLines.length && seq === offset + lines.length && lines.length > lastLogLen) {
+        newLines = lines.slice(lastLogLen);
+      }
+
+      lastLogCursor = Math.max(lastLogCursor, offset + lines.length, seq);
+      lastLogLen = lines.length;
       newLines.forEach(function(line) { addLocalLog(line); });
     }
 
@@ -1215,6 +1252,7 @@
       var box = document.getElementById('logBox');
       box.innerHTML = '';
       lastLogLen = 0;
+      lastLogCursor = 0;
     }
 
     function toggleAutoScroll() {

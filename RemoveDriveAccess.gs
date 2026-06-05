@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  *  Drive Cleanup Tool — Web App + CLI
- *  Gỡ quyền truy cập của 1 người (theo email) khỏi 1 folder Drive
+ *  Gỡ quyền truy cập của 1 hoặc nhiều người (theo email) khỏi 1 folder Drive
  *  và TẤT CẢ folder con + file bên trong.
  *
  *  Dùng cho tài khoản Gmail cá nhân — KHÔNG cần admin, KHÔNG cần credential.
@@ -30,7 +30,7 @@
  */
 
 // ========================= CLI CONFIG =========================================
-var CLI_EMAIL     = 'dev_nghi_viec@gmail.com';  // email cần gỡ
+var CLI_EMAIL     = 'dev_nghi_viec@gmail.com';  // email cần gỡ; có thể ngăn cách bằng dấu phẩy hoặc xuống dòng
 var CLI_FOLDER_ID = 'DAN_ID_FOLDER_VAO_DAY';    // ID folder gốc
 var CLI_DRY_RUN   = true;  // true = chỉ quét. false = quét xong thì gỡ thật.
 // ==============================================================================
@@ -76,10 +76,10 @@ function doGet() {
  * UI sẽ gọi continueRemoveAccess() để bắt đầu xử lý và resume sau checkpoint.
  */
 function startJob(email, folderId) {
-  email    = (email    || '').trim().toLowerCase();
+  var emails = _parseEmailList(email);
   folderId = (folderId || '').trim();
 
-  if (!email)    throw new Error('Email không được để trống.');
+  if (emails.length === 0) throw new Error('Email không được để trống.');
   if (!folderId) throw new Error('Folder ID không được để trống.');
 
   // Kiểm tra folder tồn tại và có quyền truy cập
@@ -90,7 +90,7 @@ function startJob(email, folderId) {
   }
 
   var existingState = _loadState();
-  if (_canResumeExistingJob(existingState, email, folderId)) {
+  if (_canResumeExistingJob(existingState, emails, folderId)) {
     existingState.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL;
     existingState.updatedAt = new Date().toISOString();
     existingState.waitingForResume = existingState.status === 'awaiting_confirm'
@@ -105,7 +105,7 @@ function startJob(email, folderId) {
   _deleteTrigger();
   _deleteCheckpoint();
   _getUserScopedProperties().deleteProperty(RESET_JOB_ID_KEY);
-  var state = _buildInitialState(email, folderId);
+  var state = _buildInitialState(emails, folderId);
   state.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL;
   _getUserScopedProperties().setProperty(ACTIVE_JOB_ID_KEY, state.jobId);
   _logDebugRuntime(state);
@@ -119,7 +119,7 @@ function startJob(email, folderId) {
 function getProgress() {
   var state = _loadState();
   if (!state) {
-    return { status: 'idle', stats: { scanned: 0, found: 0, removed: 0, failed: 0 }, logs: [], pass: 1 };
+    return { status: 'idle', stats: { scanned: 0, found: 0, removed: 0, failed: 0 }, logs: [], logOffset: 0, logSeq: 0, pass: 1 };
   }
   var isPausedAfterCheckpoint = !!state.waitingForResume ||
     ((state.status === 'scanning' || state.status === 'removing') && (state.pass || 1) > 1);
@@ -130,6 +130,8 @@ function getProgress() {
     jobId:       state.jobId || '',
     stats:       state.stats,
     logs:        state.logs  || [],
+    logOffset:   state.logOffset || 0,
+    logSeq:      state.logSeq || ((state.logOffset || 0) + ((state.logs || []).length)),
     pass:        state.pass  || 1,
     updatedAt:   state.updatedAt || '',
     matchCount:  state.matches ? state.matches.length : 0,
@@ -230,11 +232,11 @@ function removeAccess() {
   _deleteCheckpoint();
   _deleteTrigger();
   var state = _buildInitialState(
-    CLI_EMAIL.trim().toLowerCase(), CLI_FOLDER_ID
+    _parseEmailList(CLI_EMAIL), CLI_FOLDER_ID
   );
   state.batchConfirmRemoval = BATCH_CONFIRM_REMOVAL && !CLI_DRY_RUN;
   Logger.log('===== QUÉT QUYỀN TRỰC TIẾP =====');
-  Logger.log('Email cần gỡ : %s', state.email);
+  Logger.log('Email cần gỡ : %s', _formatEmailList(state));
   Logger.log('Folder gốc   : %s [%s]', DriveApp.getFolderById(CLI_FOLDER_ID).getName(), CLI_FOLDER_ID);
   Logger.log('---------------------------------------------');
   _logDebugRuntime(state);
@@ -314,10 +316,13 @@ function continueRemoveAccess(jobId) {
 //  CORE LOGIC
 // ==============================================================================
 
-function _buildInitialState(email, folderId) {
+function _buildInitialState(emails, folderId) {
+  emails = _parseEmailList(emails);
   return {
     jobId:     Utilities.getUuid(),
-    email:     email,
+    email:     emails[0] || '',
+    emails:    emails,
+    emailKey:  _emailKey(emails),
     phase:     'scan',
     rootId:    folderId,
     queue:     [folderId],
@@ -331,6 +336,8 @@ function _buildInitialState(email, folderId) {
     pass:      1,
     status:    'scanning',
     logs:      [],
+    logOffset: 0,
+    logSeq:    0,
     waitingForResume: false,
     startedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
@@ -498,14 +505,14 @@ function _scanItem(item, isFolder, state, cliMode, lastSaveTime) {
     _saveState(state);
   }
 
-  var permissions = _findDirectPermissions(itemId, state.email);
+  var permissions = _findDirectPermissions(itemId, _getStateEmails(state));
   state.scannedIds[itemId] = true;
   if (permissions.length === 0) return;
 
   var label = (isFolder ? '[Folder] ' : '[File]   ') + item.getName();
   var roles = [];
   for (var i = 0; i < permissions.length; i++) {
-    roles.push(permissions[i].role);
+    roles.push(permissions[i].email + ': ' + permissions[i].role);
   }
 
   state.matches.push({
@@ -533,7 +540,7 @@ function _scanDriveFileMeta(file, isFolder, state, cliMode, lastSaveTime) {
     _saveState(state);
   }
 
-  var permissions = _findDirectPermissions(itemId, state.email);
+  var permissions = _findDirectPermissions(itemId, _getStateEmails(state));
   state.scannedIds[itemId] = true;
   if (permissions.length === 0) return;
 
@@ -541,7 +548,7 @@ function _scanDriveFileMeta(file, isFolder, state, cliMode, lastSaveTime) {
   var label = (isFolder ? '[Folder] ' : '[File]   ') + itemName;
   var roles = [];
   for (var i = 0; i < permissions.length; i++) {
-    roles.push(permissions[i].role);
+    roles.push(permissions[i].email + ': ' + permissions[i].role);
   }
 
   state.matches.push({
@@ -688,8 +695,11 @@ function _removeMatchedItem(match, state, cliMode) {
       }
     } else {
       item = match.type === 'folder' ? DriveApp.getFolderById(match.id) : DriveApp.getFileById(match.id);
-      if (match.isEditor) item.removeEditor(state.email);
-      if (match.isViewer) item.removeViewer(state.email);
+      var emails = _getStateEmails(state);
+      for (var j = 0; j < emails.length; j++) {
+        if (match.isEditor) item.removeEditor(emails[j]);
+        if (match.isViewer) item.removeViewer(emails[j]);
+      }
     }
     var okMsg = '✓ đã gỡ → ' + label;
     _log(state, okMsg);
@@ -703,7 +713,7 @@ function _removeMatchedItem(match, state, cliMode) {
   }
 }
 
-function _findDirectPermissions(fileId, email) {
+function _findDirectPermissions(fileId, emails) {
   if (!USE_ADVANCED_DRIVE_API || typeof Drive === 'undefined' || !Drive.Permissions) {
     throw new Error('Chưa bật Advanced Drive API. Vào Apps Script: Services (+) > Drive API > Add, rồi deploy lại.');
   }
@@ -711,16 +721,18 @@ function _findDirectPermissions(fileId, email) {
   var res = Drive.Permissions.list(fileId, { supportsAllDrives: true });
   var items = res.items || res.permissions || [];
   var found = [];
+  var emailMap = _emailLookup(emails);
 
   for (var i = 0; i < items.length; i++) {
     var p = items[i];
     var permEmail = (p.emailAddress || p.value || '').toLowerCase();
     var inherited = !!p.inherited || !!p.permissionDetails && _hasInheritedPermissionDetail(p.permissionDetails);
 
-    if (permEmail === email && !inherited) {
+    if (emailMap[permEmail] && !inherited) {
       found.push({
         id: p.id,
-        role: p.role || 'unknown'
+        role: p.role || 'unknown',
+        email: permEmail
       });
     }
   }
@@ -743,8 +755,14 @@ function _hasInheritedPermissionDetail(details) {
 /** Thêm dòng vào state.logs, giữ tối đa MAX_LOG_LINES dòng gần nhất. */
 function _log(state, msg) {
   if (!state.logs) state.logs = [];
+  if (!state.logOffset) state.logOffset = 0;
+  if (!state.logSeq) state.logSeq = state.logOffset + state.logs.length;
   state.logs.push(msg);
-  if (state.logs.length > MAX_LOG_LINES) state.logs.shift();
+  state.logSeq++;
+  while (state.logs.length > MAX_LOG_LINES) {
+    state.logs.shift();
+    state.logOffset++;
+  }
 }
 
 function _saveState(state) {
@@ -847,15 +865,55 @@ function _isStaleJob(state) {
   return false;
 }
 
-function _canResumeExistingJob(state, email, folderId) {
+function _canResumeExistingJob(state, emails, folderId) {
   if (!state || !state.jobId) return false;
-  if (state.email !== email || state.rootId !== folderId) return false;
+  if (_emailKey(_getStateEmails(state)) !== _emailKey(emails) || state.rootId !== folderId) return false;
   if (state.status === 'done' || state.status === 'error') return false;
   return state.status === 'scanning' ||
     state.status === 'removing' ||
     state.status === 'pause_requested' ||
     state.status === 'awaiting_confirm' ||
     state.status === 'paused';
+}
+
+function _parseEmailList(value) {
+  if (Object.prototype.toString.call(value) === '[object Array]') {
+    value = value.join(',');
+  }
+  var raw = String(value || '').split(/[\s,;]+/);
+  var emails = [];
+  var seen = {};
+  for (var i = 0; i < raw.length; i++) {
+    var email = raw[i].trim().toLowerCase();
+    if (!email) continue;
+    if (email.indexOf('@') === -1) {
+      throw new Error('Email không hợp lệ: ' + email);
+    }
+    if (!seen[email]) {
+      seen[email] = true;
+      emails.push(email);
+    }
+  }
+  return emails;
+}
+
+function _getStateEmails(state) {
+  return _parseEmailList((state && state.emails && state.emails.length) ? state.emails : (state ? state.email : ''));
+}
+
+function _emailLookup(emails) {
+  var list = _parseEmailList(emails);
+  var map = {};
+  for (var i = 0; i < list.length; i++) map[list[i]] = true;
+  return map;
+}
+
+function _emailKey(emails) {
+  return _parseEmailList(emails).sort().join(',');
+}
+
+function _formatEmailList(state) {
+  return _getStateEmails(state).join(', ');
 }
 
 function _logDebugRuntime(state) {
